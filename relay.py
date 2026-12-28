@@ -427,7 +427,6 @@ body{overflow-wrap:anywhere}.row-label{flex-wrap:wrap;gap:4px 12px}
   /* 크기 */
   --dx-tap: 44px;           /* 최소 터치 영역 */
   --dx-bar-h: 48px;         /* 공용 헤더 높이 */
-  --dx-mark: 18px;          /* 마크 아이콘 */
   --dx-max: 1120px;         /* 공용 헤더·푸터 안쪽 최대 폭. 사이트 컨테이너 폭에 맞춰 덮어써요 */
   --dx-gutter: 20px;        /* 좌우 여백(모바일). PC는 아래 미디어쿼리에서 32px */
 
@@ -478,8 +477,7 @@ body{overflow-wrap:anywhere}.row-label{flex-wrap:wrap;gap:4px 12px}
   color: var(--dx-ink); text-decoration: none;
   font-size: var(--dx-text-md); font-weight: 800; letter-spacing: -.04em; line-height: 1;
 }
-.dx-bar__home svg { width: var(--dx-mark); height: var(--dx-mark); flex: none; }
-.dx-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--dx-blue); align-self: flex-start; margin: 13px 0 0 -3px; }
+.dx-bar__home svg { width: auto; height: 20px; flex: none; color: #0045E5; }
 
 /* 다른 서비스: <details> 디스클로저 (JS 없이 열고 닫혀요) */
 .dx-more { position: static; }
@@ -538,7 +536,7 @@ body{overflow-wrap:anywhere}.row-label{flex-wrap:wrap;gap:4px 12px}
 .dx-footer__in { max-width: var(--dx-max); margin: 0 auto; padding: var(--dx-space-5) var(--dx-gutter) var(--dx-space-6); }
 .dx-footer__brand { display: inline-flex; align-items: center; gap: 6px; min-height: var(--dx-tap);
   color: var(--dx-ink); text-decoration: none; font-weight: 800; letter-spacing: -.04em; font-size: var(--dx-text-md); }
-.dx-footer__brand svg { width: 16px; height: 16px; }
+.dx-footer__brand svg { width: auto; height: 16px; color: #0045E5; }
 .dx-footer__op { margin: var(--dx-space-1) 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; }
 .dx-footer__op li { display: inline-flex; align-items: center; }
 /* 구분점(·) 없이 간격으로만 나눠요. 모바일에서 줄이 바뀌어도 줄 끝에 점이 남지 않아요 */
@@ -578,7 +576,7 @@ body{overflow-wrap:anywhere}.row-label{flex-wrap:wrap;gap:4px 12px}
 @media (prefers-reduced-motion: reduce) { .dx-more > summary svg { transition: none; } }
 @media (forced-colors: active) {
   .dx-more__panel { border: 1px solid CanvasText; }
-  .dx-dot { background: CanvasText; }
+  .dx-bar__home svg, .dx-footer__brand svg { color: CanvasText; }
 }
 @media print { .dx-bar { display: none; } }
 
@@ -620,8 +618,8 @@ button,summary{user-select:none;-webkit-user-select:none}
 """
 
 
-DX_BAR = '<nav class="dx-bar" aria-label="디토엑시스"><div class="dx-bar__in"><a class="dx-bar__home" href="https://ditoaxis.com/" aria-label="ditoaxis 디토엑시스 홈"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 2v20M2 12h20M5 5l14 14"/></svg><span>ditoaxis</span><span class="dx-dot" aria-hidden="true"></span></a><details class="dx-more"><summary>디토엑시스 다른 서비스<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></summary><div class="dx-more__panel"><p class="dx-more__title" id="dx-more-title">디토엑시스가 만든 서비스</p><ul class="dx-more__list" aria-labelledby="dx-more-title"><li><a href="https://dito.ditoaxis.com/"><span class="dx-more__name">Dito</span><span class="dx-more__desc">살 물건 비교, 할인, 장바구니 시세를 한곳에서 봐요</span></a></li><li><a href="https://exit.ditoaxis.com/"><span class="dx-more__name">퇴사 정산서</span><span class="dx-more__desc">퇴직금과 남은 연차수당을 미리 계산해요</span></a></li><li><a href="https://fx.ditoaxis.com/"><span class="dx-more__name">환율 신호등</span><span class="dx-more__desc">오늘 환율을 보고 원화로 바로 계산해요</span></a></li><li><a href="https://kospi.ditoaxis.com/" aria-current="page"><span class="dx-more__name">밤사이 코스피</span><span class="dx-more__desc">어젯밤 미국 증시와 오늘 코스피를 나란히 봐요</span></a></li><li><a href="https://donbti.ditoaxis.com/"><span class="dx-more__name">지갑사주</span><span class="dx-more__desc">12문항으로 내 소비 유형을 알아봐요</span></a></li><li><a href="https://menu.ditoaxis.com/"><span class="dx-more__name">랜덤식탁</span><span class="dx-more__desc">오늘 먹을 메뉴를 골라 드려요</span></a></li><li><a href="https://giun.ditoaxis.com/"><span class="dx-more__name">오행 기운</span><span class="dx-more__desc">다섯 가지 기운을 만지며 잠깐 쉬어 가요</span></a></li></ul><a class="dx-more__all" href="https://ditoaxis.com/#products">디토엑시스 홈에서 전체 보기</a></div></details></div></nav>'
-DX_FOOTER = '<div class="dx-footer dx-footer--flush"><div class="dx-footer__in"><a class="dx-footer__brand" href="https://ditoaxis.com/" aria-label="ditoaxis 디토엑시스 홈"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 2v20M2 12h20M5 5l14 14"/></svg><span>ditoaxis</span></a><ul class="dx-footer__op" aria-label="운영 정보"><li>디토엑시스</li><li>대표 모준승</li><li>사업자 221-22-95805</li><li><a href="mailto:help.ditoaxis@gmail.com">문의 help.ditoaxis@gmail.com</a></li></ul><ul class="dx-footer__links"><li><a href="/privacy/">개인정보처리방침</a></li><li><a href="https://www.ftc.go.kr/www/selectBizCommList.do?key=254">사업자정보 확인</a></li><li><a href="https://ditoaxis.com/#products">디토엑시스 다른 서비스</a></li></ul><p class="dx-footer__copy">© 2026 디토엑시스</p></div></div>'
+DX_BAR = '<nav class="dx-bar" aria-label="디토엑시스"><div class="dx-bar__in"><a class="dx-bar__home" href="https://ditoaxis.com/" aria-label="ditoaxis 디토엑시스 홈"><svg viewBox="0 0 215 44" fill="currentColor" fill-rule="evenodd" aria-hidden="true" focusable="false"><path d="M23 1h10v42h-9.6v-3.8Q20 44 13.8 44C5.6 44 0 37.3 0 27.7 0 18.2 5.6 11.5 13.8 11.5Q20 11.5 23 16ZM16.6 20c-4.1 0-6.7 3.2-6.7 7.7s2.6 7.8 6.7 7.8c4 0 6.8-3.3 6.8-7.8S20.6 20 16.6 20Z"/><circle cx="42" cy="5.5" r="5.5"/><path d="M37 13h10v30H37zM53.5 5.5l10-3.5v10.5H71v7.8h-7.5v11.1c0 3 1.6 4.1 4.5 4.1l3-.3V43q-2.4.8-6.3.8-11.2 0-11.2-11.2V20.3H49v-7.8h4.5Z"/><path d="M88.6 11.5c9.8 0 16.6 6.8 16.6 16.2S98.4 44 88.6 44 72 37.1 72 27.7s6.8-16.2 16.6-16.2ZM88.6 19.7c-4 0-6.7 3.3-6.7 8s2.7 8.1 6.7 8.1 6.7-3.4 6.7-8.1-2.7-8-6.7-8Z"/><path d="M130 16v-3.5h9.6V43H130v-3.8q-3.4 4.8-9.6 4.8c-8.2 0-13.8-6.7-13.8-16.3s5.6-16.2 13.8-16.2q6.2 0 9.6 4.5Zm-6.8 4c-4.1 0-6.7 3.2-6.7 7.7s2.6 7.8 6.7 7.8c4 0 6.8-3.3 6.8-7.8s-2.8-7.7-6.8-7.7Z"/><path d="M141.8 12.5h11.3l5 8.6 5.2-8.6h10.9L164 27.3 174.7 43h-11.4l-5.5-9.3-5.6 9.3h-11l10.7-15.5Z"/><circle cx="181" cy="5.5" r="5.5"/><path d="M176 13h10v30h-10zM214.5 21.5h-9.1c-.3-2.2-2-3.3-4.6-3.3-2.3 0-3.8 1-3.8 2.5 0 4.8 18 1.1 18 12.8 0 6.6-5.7 10.5-13.8 10.5-8.4 0-13.5-4-13.9-10.5h9.3c.4 2.4 2.1 3.6 5 3.6 2.6 0 4.2-1 4.2-2.6 0-4.8-18-1.1-18-12.9 0-6.1 5.3-10.1 13.2-10.1 8 0 13 3.8 13.5 10Z"/></svg></a><details class="dx-more"><summary>디토엑시스 다른 서비스<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></summary><div class="dx-more__panel"><p class="dx-more__title" id="dx-more-title">디토엑시스가 만든 서비스</p><ul class="dx-more__list" aria-labelledby="dx-more-title"><li><a href="https://dito.ditoaxis.com/"><span class="dx-more__name">Dito</span><span class="dx-more__desc">살 물건 비교, 할인, 장바구니 시세를 한곳에서 봐요</span></a></li><li><a href="https://exit.ditoaxis.com/"><span class="dx-more__name">퇴사 정산서</span><span class="dx-more__desc">퇴직금과 남은 연차수당을 미리 계산해요</span></a></li><li><a href="https://fx.ditoaxis.com/"><span class="dx-more__name">환율 신호등</span><span class="dx-more__desc">오늘 환율을 보고 원화로 바로 계산해요</span></a></li><li><a href="https://kospi.ditoaxis.com/" aria-current="page"><span class="dx-more__name">밤사이 코스피</span><span class="dx-more__desc">어젯밤 미국 증시와 오늘 코스피를 나란히 봐요</span></a></li><li><a href="https://donbti.ditoaxis.com/"><span class="dx-more__name">지갑사주</span><span class="dx-more__desc">12문항으로 내 소비 유형을 알아봐요</span></a></li><li><a href="https://menu.ditoaxis.com/"><span class="dx-more__name">랜덤식탁</span><span class="dx-more__desc">오늘 먹을 메뉴를 골라 드려요</span></a></li><li><a href="https://giun.ditoaxis.com/"><span class="dx-more__name">오행 기운</span><span class="dx-more__desc">다섯 가지 기운을 만지며 잠깐 쉬어 가요</span></a></li></ul><a class="dx-more__all" href="https://ditoaxis.com/#products">디토엑시스 홈에서 전체 보기</a></div></details></div></nav>'
+DX_FOOTER = '<div class="dx-footer dx-footer--flush"><div class="dx-footer__in"><a class="dx-footer__brand" href="https://ditoaxis.com/" aria-label="ditoaxis 디토엑시스 홈"><svg viewBox="0 0 215 44" fill="currentColor" fill-rule="evenodd" aria-hidden="true" focusable="false"><path d="M23 1h10v42h-9.6v-3.8Q20 44 13.8 44C5.6 44 0 37.3 0 27.7 0 18.2 5.6 11.5 13.8 11.5Q20 11.5 23 16ZM16.6 20c-4.1 0-6.7 3.2-6.7 7.7s2.6 7.8 6.7 7.8c4 0 6.8-3.3 6.8-7.8S20.6 20 16.6 20Z"/><circle cx="42" cy="5.5" r="5.5"/><path d="M37 13h10v30H37zM53.5 5.5l10-3.5v10.5H71v7.8h-7.5v11.1c0 3 1.6 4.1 4.5 4.1l3-.3V43q-2.4.8-6.3.8-11.2 0-11.2-11.2V20.3H49v-7.8h4.5Z"/><path d="M88.6 11.5c9.8 0 16.6 6.8 16.6 16.2S98.4 44 88.6 44 72 37.1 72 27.7s6.8-16.2 16.6-16.2ZM88.6 19.7c-4 0-6.7 3.3-6.7 8s2.7 8.1 6.7 8.1 6.7-3.4 6.7-8.1-2.7-8-6.7-8Z"/><path d="M130 16v-3.5h9.6V43H130v-3.8q-3.4 4.8-9.6 4.8c-8.2 0-13.8-6.7-13.8-16.3s5.6-16.2 13.8-16.2q6.2 0 9.6 4.5Zm-6.8 4c-4.1 0-6.7 3.2-6.7 7.7s2.6 7.8 6.7 7.8c4 0 6.8-3.3 6.8-7.8s-2.8-7.7-6.8-7.7Z"/><path d="M141.8 12.5h11.3l5 8.6 5.2-8.6h10.9L164 27.3 174.7 43h-11.4l-5.5-9.3-5.6 9.3h-11l10.7-15.5Z"/><circle cx="181" cy="5.5" r="5.5"/><path d="M176 13h10v30h-10zM214.5 21.5h-9.1c-.3-2.2-2-3.3-4.6-3.3-2.3 0-3.8 1-3.8 2.5 0 4.8 18 1.1 18 12.8 0 6.6-5.7 10.5-13.8 10.5-8.4 0-13.5-4-13.9-10.5h9.3c.4 2.4 2.1 3.6 5 3.6 2.6 0 4.2-1 4.2-2.6 0-4.8-18-1.1-18-12.9 0-6.1 5.3-10.1 13.2-10.1 8 0 13 3.8 13.5 10Z"/></svg></a><ul class="dx-footer__op" aria-label="운영 정보"><li>디토엑시스</li><li>대표 모준승</li><li>사업자 221-22-95805</li><li><a href="mailto:help.ditoaxis@gmail.com">문의 help.ditoaxis@gmail.com</a></li></ul><ul class="dx-footer__links"><li><a href="/privacy/">개인정보처리방침</a></li><li><a href="https://www.ftc.go.kr/www/selectBizCommList.do?key=254">사업자정보 확인</a></li><li><a href="https://ditoaxis.com/#products">디토엑시스 다른 서비스</a></li></ul><p class="dx-footer__copy">© 2026 디토엑시스</p></div></div>'
 DX_CLOSE_JS = "<script>document.addEventListener('click',e=>{document.querySelectorAll('.dx-more[open]').forEach(d=>{if(!d.contains(e.target))d.open=false})});document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const d=document.querySelector('.dx-more[open]');if(d){d.open=false;d.querySelector('summary').focus()}});</script>"
 WEB_LABEL = {"SOXX": ("반도체 지수", "SOXX"), "QQQ": ("나스닥", "기술주 QQQ"), "SPY": ("S&P500", "대표 500곳 SPY")}
 WEB_Z = {"up": "올라서 시작", "flat": "거의 그대로", "down": "내려서 시작"}
@@ -1030,6 +1028,9 @@ def restyle():
                 text = text.replace('<a class="skip" href="#main">본문으로 이동</a><div class="wrap">', '<a class="skip" href="#main">본문으로 이동</a>' + DX_BAR + '<div class="wrap">', 1)
             else:
                 raise RuntimeError('Published shell is unknown; refusing partial update')
+        else:
+            # 이미 발행된 화면의 회사 로고와 메뉴도 지금 것으로 맞춘다.
+            text = re.sub(r'<nav class="dx-bar"[^>]*>.*?</nav>', lambda _: DX_BAR, text, count=1, flags=re.S)
         text, footers = re.subn(r'<footer class="site-footer">.*?</footer>', lambda _: web_footer(), text, count=1, flags=re.S)
         if not footers and '</main>' in text:
             text = text.replace('</main>', '</main>' + web_footer(), 1)
