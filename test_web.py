@@ -355,6 +355,18 @@ class WebTests(unittest.TestCase):
         self.fetch.assert_not_called()
         self.assertFalse(self.captures)
 
+    def test_restyle_replaces_the_published_company_bar(self):
+        self.restyle_fixture()
+        r.restyle()
+        home = r.SITE / 'index.html'
+        old = home.read_text(encoding='utf-8').replace(r.DX_BAR, '<nav class="dx-bar" aria-label="디토엑시스"><a class="dx-bar__home" href="https://ditoaxis.com/">옛 로고</a></nav>')
+        self.assertIn('옛 로고', old)
+        home.write_text(old, encoding='utf-8')
+        r.restyle()
+        text = home.read_text(encoding='utf-8')
+        self.assertNotIn('옛 로고', text)
+        self.assertEqual(text.count(r.DX_BAR), 1)
+
     def test_restyle_unknown_template_fails_before_any_html_write(self):
         source = self.restyle_fixture()
         for broken in ('<html><head><title>unknown</title></head><body><header class="site-header">unknown</header><main>old</main></body></html>',
