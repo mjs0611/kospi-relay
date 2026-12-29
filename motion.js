@@ -1,15 +1,16 @@
 (() => {
   'use strict';
 
+  if (!(window.navigator?.deviceMemory <= 3)) document.documentElement.classList.add('glass');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   if (reduced.matches || !window.IntersectionObserver || !Element.prototype.animate) return;
 
   // Numbers count up only on the first view of the day (Seoul date). Later visits show the final values at once.
   const seenKey = 'kospi-motion-day';
-  let today = '';
+  let today = '', countToday = true;
   try {
     today = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Seoul'}).format(new Date());
-    if (window.localStorage.getItem(seenKey) === today) return;
+    countToday = window.localStorage.getItem(seenKey) !== today;
   } catch (_) { /* Storage is optional; without it the motion behaves as before. */ }
   function markSeen() {
     try { if (today) window.localStorage.setItem(seenKey, today); } catch (_) { /* Storage is optional. */ }
@@ -31,56 +32,61 @@
     };
     active.add(finish);
     animation.onfinish = finish;
+    return animation;
   }
 
-  function countUp(element, delay) {
+  function rollPercent(element, delay) {
     const text = element.textContent;
-    const value = Number.parseInt(text, 10);
-    if (!Number.isFinite(value)) return;
-
-    // The final value stays in the accessibility tree and reserves its full width.
+    if (!/^\d+%$/.test(text) || !/[1-9]/.test(text)) return;
     const final = document.createElement('span');
     final.className = 'count-final';
     final.textContent = text;
     const visual = document.createElement('span');
     visual.className = 'count-visual';
     visual.setAttribute('aria-hidden', 'true');
-    visual.textContent = '0%';
-    element.replaceChildren(final, visual);
-
-    const start = performance.now() + delay;
-    let frame;
+    const digits = Array.from(text, c => {
+      const digit = document.createElement('span');
+      digit.textContent = c;
+      if (/[1-9]/.test(c)) digit.className = 'rolling';
+      return digit;
+    });
+    visual.replaceChildren(...digits);
     const finish = () => {
-      cancelAnimationFrame(frame);
       element.textContent = text;
       active.delete(finish);
     };
-    const tick = now => {
-      const progress = Math.min(1, Math.max(0, (now - start) / duration));
-      visual.textContent = `${Math.round(value * (1 - (1 - progress) ** 3))}%`;
-      if (progress < 1) frame = requestAnimationFrame(tick);
-      else finish();
-    };
     active.add(finish);
-    frame = requestAnimationFrame(tick);
+    element.replaceChildren(final, visual);
+    for (const digit of digits) {
+      if (!digit.className) continue;
+      const roll = animate(digit, [{transform: 'translateY(100%)'}, {transform: 'none'}], delay);
+      roll.oncancel = finish;
+      const done = roll.onfinish;
+      roll.onfinish = () => { done(); finish(); };
+    }
   }
 
   function reveal(element) {
-    markSeen();
     const delay = delays.get(element);
-    animate(element, [
-      {opacity: 0, transform: 'translateY(18px)'},
-      {opacity: 1, transform: 'translateY(0)'}
-    ], delay, 380);
+    if (columns.includes(element)) {
+      animate(element, [{transform: 'translateY(24px)'}, {transform: 'none'}], delay, 380);
+    }
     element.classList.remove('motion-pending');
 
     element.querySelectorAll('.ny-track i, .frequency-track i').forEach((bar, index) => {
       // Negative US returns grow leftwards from the same 0% baseline.
-      bar.style.transformOrigin = bar.parentElement.classList.contains('ny-track') && Number.parseFloat(bar.style.left) < 50
-        ? 'right center' : 'left center';
+      const negative = bar.parentElement.classList.contains('ny-track') && Number.parseFloat(bar.style.left) < 50;
+      if (negative) bar.classList.add('negative');
+      bar.parentElement.classList.add('drawing');
+      bar.style.transformOrigin = negative ? 'right center' : 'left center';
       animate(bar, [{transform: 'scaleX(0)'}, {transform: 'scaleX(1)'}], delay + index * 50);
     });
-    element.querySelectorAll('.freq-pct').forEach((value, index) => countUp(value, delay + index * 50));
+    const values = element.querySelectorAll('.freq-pct');
+    if (countToday && values.length) {
+      values.forEach((value, index) => rollPercent(value, delay + index * 50));
+      countToday = false;
+      markSeen();
+    }
     element.querySelectorAll('.result-mark').forEach((mark, index) => {
       const offset = (50 - Number.parseFloat(mark.style.left)) / 100 * mark.parentElement.getBoundingClientRect().width;
       animate(mark, [
@@ -90,7 +96,7 @@
     });
   }
 
-  // Static HTML is visible by default; only a successfully installed observer hides it.
+  // Keep static values readable even if the observer stalls.
   const observer = new IntersectionObserver(entries => {
     try {
       entries.forEach(entry => {
