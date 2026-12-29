@@ -468,7 +468,7 @@ class WebTests(unittest.TestCase):
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const source = process.argv[1];
-function fixture(reduce = false, broken = false, storage = undefined) {
+function fixture(reduce = false, broken = false, storage = undefined, deviceMemory = 8) {
   const animations = [], frames = new Map(), events = {}, preference = {};
   let observer, nextFrame = 0;
   class Element {
@@ -501,13 +501,13 @@ function fixture(reduce = false, broken = false, storage = undefined) {
     new Element('', {'.freq-pct': [count]}), new Element('', {'.result-mark': [mark]})];
   const row = new Element();
   const document = {
-    hidden: false,
+    hidden: false, documentElement: new Element(),
     querySelectorAll: selector => selector.startsWith('.ny-area') ? columns : [row],
     createElement: () => new Element(),
     addEventListener: (type, fn) => { events[type] = fn; }
   };
   const window = {
-    localStorage: storage,
+    navigator: {deviceMemory}, localStorage: storage,
     matchMedia: () => ({matches: reduce, addEventListener: (type, fn) => { preference[type] = fn; }}),
     addEventListener: (type, fn) => { events[type] = fn; },
     IntersectionObserver: class {
@@ -521,9 +521,11 @@ function fixture(reduce = false, broken = false, storage = undefined) {
     performance: {now: () => 0}, requestAnimationFrame: fn => { frames.set(++nextFrame, fn); return nextFrame; },
     cancelAnimationFrame: id => frames.delete(id)});
   const reveal = element => observer.callback([{target: element, isIntersecting: true}]);
-  return {columns, row, bar, count, mark, animations, frames, events, preference, observer, reveal};
+  return {document, columns, row, bar, count, mark, animations, frames, events, preference, observer, reveal};
 }
 const f = fixture();
+assert.ok(f.document.documentElement.classList.contains('glass'));
+assert.ok(!fixture(false, false, undefined, 3).document.documentElement.classList.contains('glass'));
 assert.equal(f.observer.watched.size, 4);
 assert.ok(f.columns.every(element => element.classList.contains('motion-pending')));
 f.observer.callback([{target: f.columns[0], isIntersecting: false}]);
@@ -537,13 +539,21 @@ assert.equal(slide.keyframes[0].transform, 'translateX(calc(-50% + -80px))');
 assert.equal(slide.keyframes[1].transform, 'translateX(-50%)');
 assert.equal(f.count.children[0].textContent, '63%'); // final accessible value from the start
 assert.equal(f.count.children[1]['aria-hidden'], 'true');
-assert.equal(f.count.children[1].textContent, '0%');
-const tick = time => { const callbacks = [...f.frames.values()]; f.frames.clear(); callbacks.forEach(fn => fn(time)); };
-tick(200);
-assert.ok(parseInt(f.count.children[1].textContent) > 0 && parseInt(f.count.children[1].textContent) < 63);
-tick(800);
+const digits = f.count.children[1].children;
+assert.equal(digits.map(d => d.textContent).join(''), '63%');
+const rolls = f.animations.filter(a => digits.includes(a.element));
+assert.equal(rolls.length, 2); // no motion on the unit
+assert.equal(rolls[0].keyframes[0].transform, 'translateY(100%)');
+assert.equal(rolls[0].keyframes[1].transform, 'none');
+rolls.forEach(a => a.onfinish());
 assert.equal(f.count.textContent, '63%');
 assert.equal(f.frames.size, 0);
+const tens = fixture();
+tens.count.textContent = '50%';
+tens.reveal(tens.columns[1]);
+assert.equal(tens.animations.filter(a => a.element.className === 'rolling').length, 1);
+assert.ok(f.bar.classList.contains('negative'));
+assert.ok(f.bar.parentElement.classList.contains('drawing'));
 const changed = fixture();
 changed.reveal(changed.columns[1]);
 changed.preference.change({matches: true});
@@ -569,16 +579,79 @@ const today = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Seoul'}).format(
 assert.equal(saved.get('kospi-motion-day'), today);
 assert.ok(first.animations.every(animation => animation.options.duration <= 400));
 const again = fixture(false, false, store);
-assert.equal(again.observer, undefined);
+assert.equal(again.observer.watched.size, 4);
+again.columns.forEach(again.reveal);
 assert.equal(again.count.textContent, '63%');
-assert.equal(again.animations.length, 0);
+assert.equal(again.count.children, undefined);
+assert.ok(again.animations.some(a => a.element === again.bar));
+assert.ok(again.animations.some(a => a.element === again.mark));
 saved.set('kospi-motion-day', '2000-01-01');
 assert.equal(fixture(false, false, store).observer.watched.size, 4);
 const denied = fixture(false, false, {getItem() { throw Error('denied'); }, setItem() { throw Error('denied'); }});
 assert.equal(denied.observer.watched.size, 4);
 ''', source], check=True, capture_output=True, text=True)
 
+    def test_web_share_result_requires_success_even_after_restyle(self):
+        source = self.restyle_fixture()
+        url = 'https://kospi.ditoaxis.com/2026-09-23/'
+        old = f"""<script>
+const shareButton = document.querySelector('.share');
+shareButton.hidden = false;
+shareButton.addEventListener('click', async function () {{
+  const url = "{url}";
+  await navigator.share({{url}});
+}});
+</script>"""
+        (self.site / 'index.html').write_text(source.replace('</body>', old + '</body>'))
+        r.restyle()
+        script = r.web_share_script(url)
+        self.assertIn(script, (self.site / 'index.html').read_text())
+        subprocess.run(['node', '-e', r'''
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+let click, calls = 0, copies = 0;
+const button = {dataset:{}, setAttribute(){}, addEventListener: (_, fn) => click = fn};
+const navigator = {share: async () => { calls++ }, clipboard:{ writeText: async () => { copies++ } }};
+const location = {};
+vm.runInNewContext(process.argv[1], {document:{querySelector: () => button}, navigator, location});
+(async () => {
+  const first = click.call(button);
+  assert.equal(button.dataset.success, undefined);
+  await click.call(button);
+  await first;
+  assert.equal(calls, 1);
+  assert.equal(button.dataset.success, 'shared');
+  navigator.share = async () => { throw {name:'AbortError'} };
+  await click.call(button);
+  assert.equal(button.textContent, '공유');
+  assert.equal(button.dataset.success, undefined);
+  assert.equal(copies, 0);
+  navigator.share = async () => { throw Error('unsupported') };
+  await click.call(button);
+  assert.equal(button.dataset.success, 'copied');
+  assert.equal(copies, 1);
+  navigator.clipboard.writeText = async () => { throw Error('failed') };
+  await click.call(button);
+  assert.equal(button.dataset.success, undefined);
+  assert.equal(button.disabled, false);
+  assert.equal(location.href, process.argv[2]);
+})().catch(e => {console.error(e); process.exitCode = 1});
+''', script.removeprefix('<script>').removesuffix('</script>'), url], check=True)
+
+    def test_record_panels_keep_their_content_height(self):
+        for grid in ('.answer-band', '.kospi-side'):
+            self.assertRegex(r.WEB_CSS, re.escape(grid) + r'\{[^}]*align-items:start')
+
+    def test_responsive_record_and_sticky_header_fallbacks(self):
+        for rule in ('@view-transition{navigation:auto}', 'prefers-reduced-motion: no-preference',
+                     'prefers-reduced-transparency:reduce', '.site-header{position:sticky',
+                     'pointer-events:none', 'animation:morning 4.6s', 'inset:0 -50%',
+                     '1.16fr', '@container (width < 36rem)', 'scale(.95)'):
+            self.assertIn(rule, r.WEB_CSS)
+        self.assertNotIn('infinite', r.WEB_CSS)
+
     def test_company_return_and_skip_link_reach_focusable_main(self):
+        self.assertIn('.skip:not(:focus){clip-path:inset(50%);pointer-events:none}', r.WEB_CSS)
         doc = Document(r.web_shell('검토', '', '<h1>검토</h1>'))
         self.assertIn('https://ditoaxis.com/#products', doc.links())
         self.assertIn('#main', doc.links())

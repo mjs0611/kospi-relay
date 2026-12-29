@@ -1,7 +1,7 @@
 import seed from '../seed.json'
 import type { DayRef, RelayDay } from './types'
 
-export const BASE = 'https://mjs0611.github.io/kospi-relay'
+export const BASE = 'https://kospi.ditoaxis.com'
 const KEY = 'relay:latest:v1'
 
 // 첫 페인트는 네트워크에 의존하지 않는다: 번들 시드 → localStorage 캐시 → 네트워크 갱신
@@ -19,13 +19,18 @@ async function getJson<T>(path: string): Promise<T> {
   return r.json() as Promise<T>
 }
 
-export async function fetchLatest(): Promise<RelayDay> {
+export async function fetchLatest(signal?: AbortSignal): Promise<RelayDay> {
   const d = await getJson<RelayDay>('latest.json')
+  if (signal?.aborted || !/^\d{4}-\d{2}-\d{2}$/.test(d.date) || d.date < cachedLatest().date) throw new Error('Invalid latest date')
   try { localStorage.setItem(KEY, JSON.stringify(d)) } catch { /* noop */ }
   return d
 }
 
-export const fetchDay = (date: string) => getJson<RelayDay>(`days/${date}.json`)
+export async function fetchDay(date: string) {
+  const day = await getJson<RelayDay>(`days/${date}.json`)
+  if (day.date !== date) throw new Error('Unexpected date')
+  return day
+}
 // 옛 index.json은 날짜 문자열 배열이었다. 둘 다 받는다
 export const fetchIndex = async (): Promise<DayRef[]> =>
   (await getJson<(string | DayRef)[]>('index.json')).map((x) => (typeof x === 'string' ? { d: x, z: null } : x))

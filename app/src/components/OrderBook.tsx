@@ -1,4 +1,7 @@
-import { useMemo, type CSSProperties } from 'react'
+import { useMemo, useLayoutEffect, useRef } from 'react'
+
+import { observe } from '../lib/motion'
+import Percent from './Percent'
 
 type Tone = 'ink' | 'muted' | 'up' | 'flat' | 'down'
 type Fragment = { text: string; tone: Tone; strong: boolean }
@@ -55,18 +58,28 @@ export function readOrderBook(markup: string, kind: 'ny' | 'kr') {
 }
 
 function Text({ parts }: { parts: Fragment[] }) {
-  return <>{parts.map((part, index) => <span key={index} className={`tone-${part.tone}${part.strong ? ' book-strong' : ''}`}>{part.text}</span>)}</>
+  return <>{parts.map((part, index) => <span key={index} className={`tone-${part.tone}${part.strong ? ' book-strong' : ''}`}><Percent text={part.text} /></span>)}</>
 }
 
-export default function OrderBook({ markup, kind }: { markup: string; kind: 'ny' | 'kr' }) {
+export default function OrderBook({ markup, kind, date }: { markup: string; kind: 'ny' | 'kr'; date: string }) {
   const book = useMemo(() => readOrderBook(markup, kind), [markup, kind])
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    return observe(el, entry => {
+      if (!entry.isIntersecting) return
+      el.classList.add('draw')
+      return true
+    }, 0, () => el.classList.remove('draw'))
+  }, [date, markup])
   if (!book) return <p className="book-note">자료를 표시하지 못했어요. 다른 날짜를 선택해 주세요.</p>
   return (
-    <div className={`order-book book-${kind}`}>
+    <div ref={ref} className={`order-book book-${kind}`}>
       {book.rows.length > 0 && <ul className="book-rows">
         {book.rows.map(row => <li key={row.label} className={`book-row row-${row.tone}${row.marker.length ? ' is-current' : ''}`}>
           <span className="book-label">{row.label}</span>
-          <span className="book-track" aria-hidden="true"><span className={`book-bar tone-${row.tone}`} style={{ width: `${row.width}%` } as CSSProperties} /></span>
+          <span className="book-track" aria-hidden="true">{row.width > 0 && <span className={`book-bar tone-${row.tone}`} style={{ width: `${row.width}%` }} />}</span>
           <span className="book-value"><Text parts={row.value} /></span>
           {row.marker.length > 0 && <span className="book-marker"><Text parts={row.marker} /></span>}
         </li>)}
