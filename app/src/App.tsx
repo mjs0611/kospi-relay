@@ -1,4 +1,7 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { graniteEvent } from '@apps-in-toss/web-framework'
+import { animate } from './lib/motion'
+import BottomSheet from './components/BottomSheet'
 import Relay from './components/Relay'
 import BannerAd from './components/BannerAd'
 import { cachedLatest, dateFromPath, fetchDay, fetchIndex, fetchLatest } from './lib/data'
@@ -18,6 +21,20 @@ function fmt(d: string) { return `${Number(d.slice(5, 7))}/${Number(d.slice(8, 1
 function fullDate(d: string) { return `${d.slice(0, 4)}년 ${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일` }
 const direction = { up: '상승', flat: '보합', down: '하락' }
 
+function SourceNote({ note }: { note: string }) {
+  const parts = note.replace(/^뉴욕 자료 기준\s*·\s*/, '').split('·')
+  const rows = []
+  for (const part of parts) {
+    const match = part.trim().match(/^(SOXX|QQQ|SPY)\s+(\d{4}-\d{2}-\d{2}|자료 대기|기준일 미확인)( \(기존 게시값\))?$/)
+    if (!match) return <p>{note}</p>
+    const [, name, date, reused] = match
+    rows.push(<div key={name}><dt>{name}</dt><dd><span>{date}</span>{reused}</dd></div>)
+  }
+  return <dl className="source-dates">{rows}</dl>
+}
+
+type Origin = { date: string; top: number; y: number; list: boolean; box: DOMRect; parent: Origin | null }
+
 export default function App() {
   const initialDate = useRef(dateFromPath())
   const [latest, setLatest] = useState<RelayDay>(() => cachedLatest())
@@ -25,19 +42,36 @@ export default function App() {
   const [dates, setDates] = useState<DayRef[]>([])
   const [stale, setStale] = useState(false)
   const [busy, setBusy] = useState<string | null>(initialDate.current)
+  const [slowDate, setSlowDate] = useState<string | null>(null)
   const [dateError, setDateError] = useState<string | null>(null)
   const [historyError, setHistoryError] = useState(false)
   const [historyBusy, setHistoryBusy] = useState(true)
   const [sharing, setSharing] = useState(false)
-  const [shareNote, setShareNote] = useState<string | null>(null)
-  const preloaded = useRef(false)
+  const [shareResult, setShareResult] = useState<'copied' | 'failed' | null>(null)
+  const [loadTds, setLoadTds] = useState(false)
+  const [sheet, setSheet] = useState<'source' | 'history' | null>(null)
+  const [origin, setOrigin] = useState<Origin | null>(null)
+  const [restore, setRestore] = useState<Origin | null>(null)
+  const card = useRef<HTMLDivElement>(null)
+  const closing = useRef(false)
+  const historyButton = useRef<HTMLButtonElement>(null)
+  const shift = useRef(0)
+  const [refresh, setRefresh] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const returnFocus = useRef<'history' | 'source' | null>(null)
   const dateRequest = useRef(0)
   const shareInFlight = useRef(false)
 
   useEffect(() => {
+    if (!busy) { setSlowDate(null); return }
+    const timer = setTimeout(() => setSlowDate(busy), 200)
+    return () => clearTimeout(timer)
+  }, [busy])
+
+  useEffect(() => {
     let active = true
     const request = ++dateRequest.current
-    fetchLatest().then(data => { if (active) setLatest(data) }).catch(() => { if (active) setStale(true) })
+
     const want = initialDate.current
     if (want) {
       fetchDay(want).then(data => {
@@ -54,44 +88,138 @@ export default function App() {
       fetchIndex().then(data => { if (active) setDates(data) }).catch(() => {
         if (active) setHistoryError(true)
       }).finally(() => { if (active) setHistoryBusy(false) })
-      if (!preloaded.current) {
-        preloaded.current = true
-        void import('./components/TdsButton').catch(() => { /* Guard의 일반 버튼 사용 */ })
-      }
+      setLoadTds(true)
     }, 1200)
     return () => { active = false; clearTimeout(timer); ++dateRequest.current }
   }, [])
 
+  useEffect(() => {
+    const controller = new AbortController()
+    const request = dateRequest.current
+    fetchLatest(controller.signal).then(data => {
+      if (controller.signal.aborted) return
+      setLatest(data)
+      setStale(false)
+      if (refresh && request === dateRequest.current) setDay(null)
+    }).catch(() => { if (!controller.signal.aborted) setStale(true) })
+      .finally(() => { if (!controller.signal.aborted) setRefreshing(false) })
+    return () => controller.abort()
+  }, [refresh])
+
   const shown = day ?? latest
-  const shownDate = useRef(shown.date)
-  shownDate.current = shown.date
-  useEffect(() => { setShareNote(null) }, [shown.date])
+  const waiting = busy !== null && busy === slowDate
+  const currentDay = useRef(shown)
+  currentDay.current = shown
+  useLayoutEffect(() => { setShareResult(null) }, [shown])
+  const index = dates.findIndex(item => item.d === shown.date)
+  const previous = dates.find(item => item.d < shown.date)
+  const next = index < 0 ? dates.filter(item => item.d > shown.date).pop() : dates[index - 1]
+
+  useLayoutEffect(() => {
+    if (!shift.current) return
+    const animation = animate(card.current!, [{ transform: `translateX(${shift.current}px)` }, { transform: 'none' }])
+    shift.current = 0
+    return () => animation?.cancel()
+  }, [shown])
+
+  useLayoutEffect(() => {
+    if (!origin || restore) return
+    const el = card.current!
+    window.scrollTo(0, 0)
+    el.focus({ preventScroll: true })
+    const box = el.getBoundingClientRect()
+    const from = origin.box
+    const animation = animate(el, [
+      { transformOrigin: 'top left', transform: `translate(${from.x - box.x}px,${from.y - box.y}px) scale(${from.width / box.width},${from.height / box.height})` },
+      { transformOrigin: 'top left', transform: 'none' }
+    ], 380)
+    return () => animation?.cancel()
+  }, [origin])
+
+  useLayoutEffect(() => {
+    if (!restore) return
+    window.scrollTo(0, restore.y)
+    if (sheet) return
+    const tile = document.querySelector<HTMLButtonElement>(`.past [data-date="${restore.date}"]`)
+    tile?.focus({ preventScroll: true })
+    if (tile) animate(tile, [{ transform: 'translateY(-20px)' }, { transform: 'none' }])
+    setRestore(null)
+  }, [restore, sheet])
+
+  function openSheet(kind: 'source' | 'history') {
+    history.pushState({ kospi: kind }, '')
+    setSheet(kind)
+  }
+
+  function closeLayer() {
+    if (closing.current) return
+    closing.current = true
+    history.back()
+  }
+
+  useLayoutEffect(() => {
+    if (!sheet && returnFocus.current) {
+      const button = returnFocus.current === 'history' ? historyButton.current : card.current?.querySelector<HTMLButtonElement>('.source-note')
+      returnFocus.current = null
+      button?.focus({ preventScroll: true })
+    }
+    if (!sheet && !origin) return
+    function dismiss() {
+      closing.current = false
+      if (sheet) {
+        setSheet(null)
+        setRestore(null)
+        returnFocus.current = sheet
+      } else if (origin) {
+        ++dateRequest.current
+        setDateError(null)
+        setBusy(null)
+        setOrigin(origin.parent)
+        setRestore(origin)
+        if (origin.list) setSheet('history')
+      }
+    }
+    function escape(event: KeyboardEvent) {
+      if (!sheet && event.key === 'Escape' && !event.repeat) closeLayer()
+    }
+    window.addEventListener('popstate', dismiss)
+    window.addEventListener('keydown', escape)
+    let unsubscribe: (() => void) | undefined
+    try { unsubscribe = graniteEvent.addEventListener('backEvent', { onEvent: closeLayer }) } catch { /* 브라우저 */ }
+    return () => {
+      window.removeEventListener('popstate', dismiss)
+      window.removeEventListener('keydown', escape)
+      unsubscribe?.()
+    }
+  }, [sheet, origin])
 
   const doShare = async () => {
-    if (busy || shareInFlight.current) return
+    if (busy || refreshing || shareInFlight.current) return
     haptic('tap')
     shareInFlight.current = true
     setSharing(true)
-    setShareNote(null)
+    setShareResult(null)
     const request = dateRequest.current
     try {
-      const result = await shareRelay(shown)
-      if (request === dateRequest.current && shown.date === shownDate.current) {
-        setShareNote(result === 'copied' ? '공유 문구를 복사했어요. 붙여넣어 보내세요.' : result === 'failed' ? '공유가 안 됐어요. 다시 눌러 주세요.' : '공유 화면을 열었어요')
+      const current = () => request === dateRequest.current && shown === currentDay.current
+      const result = await shareRelay(shown, current)
+      if (current()) {
+        setShareResult(result === 'copied' || result === 'failed' ? result : null)
       }
     } finally { shareInFlight.current = false; setSharing(false) }
   }
 
-  const pick = async (date: string) => {
+  const pick = async (date: string, offset = 0) => {
     haptic('tickWeak')
     const request = ++dateRequest.current
-    setShareNote(null)
+    setShareResult(null)
     setDateError(null)
-    if (date === latest.date) { setDay(null); setBusy(null); return }
+    if (date === latest.date && !stale) { shift.current = offset; setDay(null); setBusy(null); return }
+    if (date === shown.date) { setBusy(null); return }
     setBusy(date)
     try {
       const data = await fetchDay(date)
-      if (request === dateRequest.current) setDay(data)
+      if (request === dateRequest.current) { shift.current = offset; setDay(data) }
     } catch {
       if (request === dateRequest.current) setDateError(date)
     } finally {
@@ -99,56 +227,98 @@ export default function App() {
     }
   }
 
+  const recent = () => {
+    if (!stale) { void pick(latest.date); return }
+    ++dateRequest.current
+    setBusy(null)
+    setDateError(null)
+    setRefreshing(true)
+    setRefresh(v => v + 1)
+  }
+
   const retryHistory = async () => {
     setHistoryBusy(true)
     setHistoryError(false)
     try { setDates(await fetchIndex()) } catch { setHistoryError(true) } finally { setHistoryBusy(false) }
   }
-  const shareDisabled = Boolean(busy) || sharing
-  const shareLabel = sharing ? '공유 준비 중' : '공유하기'
-  const shareFallback = <button type="button" className="btn-fallback" disabled={shareDisabled} onClick={() => void doShare()}>{shareLabel}</button>
+  const move = (step: number) => {
+    const target = step > 0 ? previous : next
+    if (target && !busy) void pick(target.d, -step * 64)
+  }
+  const tiles = (all: boolean) => <div className="dates">
+    {(all ? dates : dates.slice(0, 5)).map(({ d, z }) => (
+      <button key={d} data-date={d} className={`tile ${z ?? ''}`} aria-pressed={d === shown.date}
+        aria-label={`${fullDate(d)}, 시가 ${z ? direction[z] : '자료 없음'}`} aria-busy={busy === d}
+        onClick={event => {
+          const tile = event.currentTarget
+          const top = tile.closest('.sheet-body')?.scrollTop ?? 0
+          history.pushState({ kospi: 'detail' }, '')
+          setOrigin({ parent: origin, date: d, top, y: window.scrollY, list: all, box: tile.getBoundingClientRect() })
+          setSheet(null)
+          setRestore(null)
+          void pick(d)
+        }}>
+        <time dateTime={d}>{all ? fullDate(d) : fmt(d)}</time>
+        <span>시가 {z ? direction[z] : '자료 없음'}</span>
+      </button>
+    ))}
+  </div>
+  const copied = shareResult === 'copied'
+  const shareDisabled = Boolean(busy) || refreshing || sharing
+  const shareLabel = sharing ? '공유 준비 중' : copied ? <span className="checked">복사했어요</span> : '공유하기'
+  const shareFallback = <button type="button" className="btn-fallback" disabled={shareDisabled} onClick={doShare}>{shareLabel}</button>
 
   return (
     <main className="app">
       <div className="view-status">
-        <p role="status">{busy ? `${fmt(busy)} 자료를 불러오고 있어요` : day && shown.date !== latest.date ? `${fmt(shown.date)} 지난 자료를 보고 있어요` : '최근 자료를 보고 있어요'}</p>
-        {(day || busy || dateError) && <button type="button" className="text-button" onClick={() => void pick(latest.date)}>최근 자료 보기</button>}
+        <p role="status">
+          <span style={{ visibility: waiting ? 'hidden' : 'visible' }}>
+            {refreshing ? '최신 자료를 확인하고 있어요. ' : stale && '최신 자료를 못 받았어요. '}
+            <time dateTime={shown.date}>{fullDate(shown.date)}</time> {stale && !day ? '저장 자료' : '기록'}
+          </span>
+          {waiting && <span><time dateTime={busy}>{fmt(busy)}</time> 불러오는 중</span>}
+        </p>
+        {origin && <button className="text-button" onClick={closeLayer}>목록으로</button>}
+        {(shown.date < latest.date || stale) && <button className="text-button" disabled={refreshing} onClick={recent}>{stale ? '다시 확인하기' : '최근 자료 보기'}</button>}
       </div>
       {dateError && <div className="date-error">
         <p className="note" role="alert">{fullDate(dateError)} 자료를 불러오지 못했어요. 현재 표시된 자료를 유지했어요.</p>
-        <button type="button" className="text-button" onClick={() => void pick(dateError)}>다시 불러오기</button>
+        <button className="text-button" onClick={() => void pick(dateError)}>다시 불러오기</button>
       </div>}
-      <div aria-busy={Boolean(busy)}><Relay day={shown} /></div>
-      {stale && !day && <p className="note" role="status">최신 데이터를 못 받아 마지막으로 본 릴레이를 보여드려요.</p>}
+      <div className="card" tabIndex={-1} ref={card}>
+        <Relay day={shown} busy={!!busy} waiting={waiting} move={move} source={() => openSheet('source')} controls={<>
+          <button disabled={!previous || !!busy} onClick={() => move(1)}>이전</button>
+          <div><h1 className="brand">밤사이 코스피</h1>
+            {index >= 0 && <span>{index + 1} / {dates.length}</span>}
+          </div>
+          <button disabled={!next || !!busy} onClick={() => move(-1)}>다음</button>
+        </>} />
+      </div>
 
       <div className="actions">
-        <Guard fallback={shareFallback}>
+        {loadTds ? <Guard fallback={shareFallback}>
           <Suspense fallback={shareFallback}>
-            <TdsButton color="dark" display="full" size="xlarge" disabled={shareDisabled} onClick={() => void doShare()}>
+            <TdsButton color="dark" display="full" size="xlarge" disabled={shareDisabled} onClick={doShare}>
               {shareLabel}
             </TdsButton>
           </Suspense>
-        </Guard>
-        <div className="share-feedback" role="status"><p className="note" key={shareNote}>{shareNote}</p></div>
+        </Guard> : shareFallback}
+        <div className="share-feedback" role="status"><p className="note">{copied ? '공유 문구를 복사했어요.' : shareResult === 'failed' ? '공유가 안 됐어요. 다시 눌러 주세요.' : null}</p></div>
       </div>
 
       <section className="past" aria-labelledby="past-title">
-        <h2 id="past-title">지난 밤들</h2>
-        <div className="history-dates">
-        {dates.length > 0 ? <div className="chips">
-          {dates.slice(0, 15).map(({ d, z }) => (
-            <button type="button" key={d} className={`chip ${d === shown.date ? 'on' : ''} ${z ?? ''}`}
-              aria-label={`${fullDate(d)}${z ? `, 시가 ${direction[z]}` : ''}${busy === d ? ', 불러오는 중' : ''}`}
-              aria-pressed={d === shown.date} aria-busy={busy === d} onClick={() => void pick(d)} disabled={busy === d}>
-              {z && <i className="dot" aria-hidden="true" />}
-              {fmt(d)}
-            </button>
-          ))}
-        </div> : historyBusy ? <div className="chips history-placeholder" aria-hidden="true"><span /><span /><span /></div> : null}
+        <div className="past-header">
+          <h2 id="past-title">지난 밤들</h2>
+          {dates.length > 0 && <button ref={historyButton} className="text-button" aria-haspopup="dialog" onClick={() => openSheet('history')}>전체 보기</button>}
         </div>
-        <p className="note history-feedback" role="status">{historyBusy ? '지난 날짜를 불러오고 있어요' : historyError ? '지난 날짜 목록을 불러오지 못했어요' : dates.length === 0 ? '아직 지난 자료가 없어요' : null}</p>
-        {historyError && <button type="button" className="text-button" disabled={historyBusy} onClick={() => void retryHistory()}>목록 다시 불러오기</button>}
+        {historyBusy ? <div className="dates" aria-hidden="true">{[1,2,3,4,5].map(i => <span className="tile" key={i} />)}</div> : tiles(false)}
+        <p className="note" role="status">{historyBusy ? '지난 날짜를 불러오고 있어요.' : historyError ? '지난 날짜 목록을 불러오지 못했어요.' : dates.length === 0 ? '아직 지난 자료가 없어요.' : null}</p>
+        {historyError && <button className="text-button" onClick={retryHistory}>목록 다시 불러오기</button>}
       </section>
+
+      {sheet && <BottomSheet title={sheet === 'history' ? '지난 밤들' : '뉴욕 자료 기준'} close={closeLayer} restore={restore ?? undefined}>
+        {sheet === 'history' ? tiles(true) : <SourceNote note={shown.source_note ?? ''} />}
+      </BottomSheet>}
 
       <p className="fine">정보 제공용, 투자 판단 자료 아님</p>
 
