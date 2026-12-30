@@ -2,6 +2,13 @@
   'use strict';
 
   if (!(window.navigator?.deviceMemory <= 3)) document.documentElement.classList.add('glass');
+  const scene = document.querySelector?.('.journey');
+  if (scene) {
+    const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+    const jump = scene.querySelector('.to-seoul');
+    if (jump.textContent.endsWith('결과 보기')) jump.textContent = scene.dataset.date === today ? '오늘 결과 보기' : '이날 결과 보기';
+    import('./scene.js').then(({installScene}) => installScene(scene)).catch(() => { /* Static sections remain readable. */ });
+  }
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   if (reduced.matches || !window.IntersectionObserver || !Element.prototype.animate) return;
 

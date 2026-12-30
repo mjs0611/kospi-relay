@@ -186,8 +186,12 @@ def headline(f, opened, status, source_states=None):
     cond = "이전에 확인한 뉴욕 자료예요" if 'reused' in (source_states or {}).values() else NIGHT[f["bin"]]
     if f["n"] < 30:
         return {"cond": cond, "claim": f"비슷한 밤이 {f['n']}번뿐이라 통계는 안 냈어요", "zone": zone_of(opened)}
+    return {"cond": cond, **historical_claim(f)}
+
+
+def historical_claim(f):
     maj = max(("up", "down", "flat"), key=lambda z: f[z])
-    return {"cond": cond, "claim": f"코스피는 {tenths(f[maj] / f['n'])} {WENT[maj]}", "zone": maj}
+    return {"claim": f"코스피는 {tenths(f[maj] / f['n'])} {WENT[maj]}", "zone": maj}
 
 
 def sentence(f, source_states=None):
@@ -366,7 +370,7 @@ document.querySelector('.share').addEventListener('click', async function () {{
 
 # ---------- web edition (published JSON is read-only here) ----------
 WEB_CSS = """
-:root{font-family:"Pretendard Variable",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;font-size:100%;font-variant-numeric:tabular-nums;color:#191F28;--ink:#191F28;--up:#D22030;--down:#1B64DA;--flat:#B0B8C1;--rule:#E5E8EB}
+:root{font-family:"Pretendard Variable",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;font-size:100%;font-variant-numeric:tabular-nums;color:#132240;--ink:#132240;--up:#951916;--down:#104694;--flat:#53657e;--rule:#E5E8EB}
 *{box-sizing:border-box}body{margin:0;background:#FFF;word-break:keep-all;font-size:1rem;line-height:1.5}
 a{color:inherit;text-underline-offset:4px}button{font:inherit;color:inherit}a:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
 .site-header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--rule)}
@@ -613,6 +617,7 @@ html{scroll-padding-block-start:6rem}
 .site-footer nav,.dx-bar__in{flex-wrap:wrap}
 .page-heading{position:relative;isolation:isolate;overflow:hidden;background:#EAF0F8}
 .page-heading::before{content:"";position:absolute;inset:0 -50%;z-index:-1;pointer-events:none;transform:translateX(15%);background:linear-gradient(104deg,#F5F8FC 22%,#D7E4F6 56%,#F5F8FC 86%)}
+.journey+.page-heading::before{display:none}
 .page-heading>div{min-width:0}
 .share{min-width:5rem;max-width:100%;overflow-wrap:anywhere;border-color:#B4C3D6}
 .share[data-success]::before{content:"";display:inline-block;width:.75em;height:.4em;margin:0 .5em .22em 0;transform:rotate(-45deg);border:solid currentColor;border-width:0 0 3px 3px}
@@ -664,7 +669,7 @@ main{container-type:inline-size}
 @container (width < 52rem){.answer-band{grid-template-columns:minmax(0,1fr)}}
 @container (width < 36rem){.kospi-side{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion: no-preference){
-  .page-heading::before{animation:morning 4.6s ease-out both}
+  .page-heading:first-child::before{animation:morning 4.6s ease-out both}
   .share[data-success]::before{animation:check 300ms var(--ease-out)}
   @view-transition{navigation:auto}
   .site-header{view-transition-name:site-header}
@@ -968,6 +973,96 @@ def comparison_table(records, as_of):
     return '<p>시가가 들어오면 기록을 모아 보여드릴게요</p>' if as_of == latest_date else '<p>관측한 시가 기록이 없어요</p>'
 
 
+SCENE = Path(__file__).parent / 'app/src/scene'
+SKYLINES = {city: (SCENE / f'{city}.svg').read_text() for city in ('ny', 'se')}
+WEB_CSS += (SCENE / 'scene.css').read_text()
+ZONES = ('up', 'flat', 'down')
+
+
+def ten_cells(f):
+    # Allocate from observation counts, before the separate percentage rounding.
+    cells = {z: f[z] * 10 // f['n'] for z in ZONES}
+    order = sorted(ZONES, key=lambda z: f[z] * 10 % f['n'], reverse=True)
+    for z in order[:10 - sum(cells.values())]:
+        cells[z] += 1
+    return [z for z in ZONES for _ in range(cells[z])]
+
+
+def scene_night(record, latest):
+    us = record.get('us', {})
+    values = {k: us[k][1] for k in US if us.get(k) and us[k][1] is not None}
+    if not values:
+        message = '뉴욕 자료를 기다리고 있어요' if latest and not no_us_session(record) else '비교할 뉴욕 자료가 없어요'
+        return f'<h2>{message}</h2>'
+    lead = max(values, key=lambda k: abs(values[k]))
+    value = values.pop(lead)
+    names = {**LABEL, 'SOXX': '반도체 주식'}
+    verb = {'up': '올랐어요', 'flat': '거의 그대로였어요', 'down': '내렸어요'}[zone_of(value)]
+    name = html.escape(names[lead])
+    quiet = len(values) == 2 and is_flat(value)
+    title = f'<h2>뉴욕이 잠잠했어요</h2><p>{name}</p>' if quiet else f'<h2>{name}이 {verb}</h2>'
+    stamp = '이전에 확인한 뉴욕 자료예요' if 'reused' in record.get('source_states', {}).values() else '지난밤 뉴욕'
+    others = ''.join(f'<span>{html.escape(names[k])}<b data-tone="{zone_of(v)}">{pct(v)}</b></span>' for k, v in values.items())
+    return (f'<p>{stamp}</p>{title}<strong class="hero-number" data-tone="{zone_of(value)}">{pct(value)}</strong>'
+            f'<div class="others">{others}</div>')
+
+
+def group_morning_phrases(text):
+    return re.sub(r'(\d+번 중 \d+번|예측은 아니에요\.)', r'<span class="together">\1</span>', text)
+
+
+def web_scene(record, f, latest):
+    date = record['date']
+    status = record.get('status')
+    closed = status == 'done' and record.get('close') is not None
+    value = record['close'] if closed else record.get('open') if status in ('filled', 'done') else None
+    action = '서울 아침 보기'
+    if value is not None:
+        action = '오늘 결과 보기' if date == dt.datetime.now(KST).date().isoformat() else '이날 결과 보기'
+        verb = '마감' if closed else '시작'
+        title = f'코스피는 <span class="outcome"><strong class="hero-number" data-tone="{zone_of(value)}">{pct(value)}</strong>로</span> {verb}했어요'
+    elif status == 'closed':
+        title = '휴장'
+    elif f['n'] >= 30:
+        title = '이런 밤 다음 날 ' + historical_claim(f)['claim']
+    elif f['n']:
+        title = f"비슷한 밤이 {f['n']}번뿐이라 통계는 안 냈어요"
+    elif no_us_session(record):
+        title = '비교할 미국 증시 자료가 없어요'
+    else:
+        title = '자료가 채워지면 통계를 보여드릴게요' if latest else '비교할 과거 기록이 없어요'
+    chart = ''
+    if f['n'] >= 30:
+        if value is not None:
+            chart = '<p class="comparison-label">비슷한 밤 다음 날 시가</p>'
+        bars = ''.join(f'<i data-tone="{z}"></i>' for z in ten_cells(f))
+        labels = ('올라서', '그대로', '내려서')
+        legend = ''.join(f'<span data-tone="{z}" data-match="{str(z == zone_of(value)).lower()}">{label} {f[z]/f["n"]:.0%}</span>'
+                         for z, label in zip(ZONES, labels))
+        chart += (f'<div class="ten" aria-hidden="true">{bars}</div><div class="legend">{legend}</div>'
+                  f'<p class="sample">2021년부터 비슷한 밤 {f["n"]}번을 셌어요. 예측은 아니에요.</p>')
+    day = dt.date.fromisoformat(date)
+    stamp = f'{korean_date(date)}({WEEKDAYS[day.weekday()]})'
+    return (f'<div class="journey" data-date="{date}"><div class="horizon">'
+            f'<section class="view evening"><div class="scene-copy"><time datetime="{date}">{stamp}</time>{scene_night(record, latest)}</div>'
+            f'<div class="land">{SKYLINES["ny"]}</div><a class="to-seoul" href="#seoul">{action}</a></section>'
+            f'<section class="view morning" id="seoul" tabindex="-1"><div class="scene-copy">'
+            f'<p>{stamp} {"마감" if closed else "아침"}</p><h2>{group_morning_phrases(title)}</h2>{group_morning_phrases(chart)}</div>'
+            f'<div class="land">{SKYLINES["se"]}</div></section></div></div>')
+
+
+def published_frequency(source):
+    # Read the exact accessible counts from the published graph, never legacy JSON aggregates.
+    graph = re.search(r'<section class="frequency-area"[^>]*data-sample-count="(\d+)"[^>]*>(.*?)</section>', source, re.S)
+    if not graph:
+        raise RuntimeError('Missing published frequency graph')
+    n = int(graph[1])
+    counts = [int(x.replace(',', '')) for x in re.findall(r'번 중 ([\d,]+)번, </span>', graph[2])]
+    if n >= 30 and (len(counts) != 3 or sum(counts) != n):
+        raise RuntimeError('Inconsistent published frequency counts')
+    return dict(zip(ZONES, counts), n=n)
+
+
 def web_day(record, records, hist, home=False):
     date = record["date"]
     latest = date == records[0]["date"]
@@ -990,7 +1085,7 @@ def web_day(record, records, hist, home=False):
     ad = ""
     if ADSENSE and ADSENSE_SLOT and has_kospi_data(record):
         ad = f'<aside class="ad-slot" aria-label="광고"><div>광고</div><ins class="adsbygoogle" data-ad-client="{html.escape(ADSENSE)}" data-ad-slot="{html.escape(ADSENSE_SLOT)}" data-ad-format="horizontal" data-full-width-responsive="true"></ins></aside><script>(window.adsbygoogle = window.adsbygoogle || []).push({{}});</script>'
-    return web_shell(title, "" if home else date + "/", heading + nav + band + table + ad,
+    return web_shell(title, "" if home else date + "/", web_scene(record, f, latest) + heading + nav + band + table + ad,
                      description=web_description(date), image_day=date, share_day=date)
 
 
@@ -1056,7 +1151,7 @@ def restyle():
     def protected():
         return {str(p.relative_to(SITE)): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in SITE.rglob('*') if p.is_file() and '.git' not in p.relative_to(SITE).parts
-                and p.suffix != '.html' and p.relative_to(SITE).as_posix() not in ('favicon.svg', 'motion.js')}
+                and p.suffix != '.html' and p.relative_to(SITE).as_posix() not in ('favicon.svg', 'motion.js', 'scene.js')}
 
     def main_text(source):
         bodies = re.findall(r'<main(?:\s[^>]*)?>(.*?)</main>', source, re.S)
@@ -1073,6 +1168,7 @@ def restyle():
         parser.feed(body)
         return ' '.join(''.join(parser.parts).split())
 
+    records = {r["date"]: r for r in load_web_records()}
     before = protected()
     updates = {}
     table_pattern = r'(<table class="(?:comparison-table|archive-table)".*?</table>)'
@@ -1137,8 +1233,20 @@ def restyle():
             text = text.replace('</body>', WEB_TABLE_SCRIPT + '</body>')
         text = re.sub(r'<script\b[^>]*\bid="market-motion"[^>]*>.*?</script>', '', text, flags=re.S)
         text = text.replace('</body>', web_motion_script() + '</body>', 1)
+        if 'class="view morning"' in text and 'class="together"' not in text:
+            text = re.sub(r'<section class="view morning".*?</section>',
+                          lambda m: group_morning_phrases(m[0]), text, count=1, flags=re.S)
         if main_text(source) != main_text(text) or re.findall(table_pattern, source, re.S) != re.findall(table_pattern, text, re.S):
             raise RuntimeError(f'Published financial content changed in {page.name}')
+        # Prepend only after the original main and tables passed the preservation guard.
+        if 'class="answer-band"' in text and 'class="journey"' not in text:
+            date = latest['date'] if page == SITE / 'index.html' else page.parent.name
+            record = records.get(date)
+            if not record or f'<time datetime="{date}">' not in text:
+                raise RuntimeError(f'Missing or mismatched published record for {date}')
+            scene = web_scene(record, published_frequency(source), date == latest['date'])
+            main = '<main id="main" tabindex="-1">'
+            text = text.replace(main, main + scene, 1)
         updates[page] = text
     if SITE / 'index.html' not in updates:
         raise RuntimeError('No published homepage to restyle')
@@ -1147,7 +1255,7 @@ def restyle():
     write_web_assets()
     if protected() != before:
         raise RuntimeError('Published non-HTML files changed; refusing publication')
-    print(f'restyled {len(updates)} existing pages; financial text, tables and published data hashes unchanged; refreshed favicon.svg and motion.js')
+    print(f'restyled {len(updates)} existing pages; financial text, tables and published data hashes unchanged; refreshed favicon.svg, motion.js and scene.js')
 
 
 def load_web_records():
@@ -1435,6 +1543,7 @@ def write_site_files(days):
 
 
 def write_web_assets():
+    shutil.copyfile(SCENE / 'scroll.js', SITE / 'scene.js')
     for name in ('favicon.svg', 'motion.js'):
         shutil.copyfile(Path(__file__).parent / 'assets' / name, SITE / name)
 
