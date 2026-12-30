@@ -19,6 +19,10 @@ class Guard extends Component<{ fallback: ReactNode; children: ReactNode }, { fa
 
 function fmt(d: string) { return `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` }
 function fullDate(d: string) { return `${d.slice(0, 4)}년 ${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일` }
+function dateKo(iso: string) {
+  const d = new Date(iso)
+  return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${'일월화수목금토'[d.getUTCDay()]}요일`
+}
 const direction = { up: '상승', flat: '보합', down: '하락' }
 
 function SourceNote({ note }: { note: string }) {
@@ -111,6 +115,7 @@ export default function App() {
   const currentDay = useRef(shown)
   currentDay.current = shown
   useLayoutEffect(() => { setShareResult(null) }, [shown])
+  useLayoutEffect(() => { window.scrollTo(0, 0) }, [shown.date])
   const index = dates.findIndex(item => item.d === shown.date)
   const previous = dates.find(item => item.d < shown.date)
   const next = index < 0 ? dates.filter(item => item.d > shown.date).pop() : dates[index - 1]
@@ -271,13 +276,20 @@ export default function App() {
   return (
     <main className="app">
       <div className="view-status">
-        <p role="status">
-          <span style={{ visibility: waiting ? 'hidden' : 'visible' }}>
-            {refreshing ? '최신 자료를 확인하고 있어요. ' : stale && '최신 자료를 못 받았어요. '}
-            <time dateTime={shown.date}>{fullDate(shown.date)}</time> {stale && !day ? '저장 자료' : '기록'}
-          </span>
-          {waiting && <span><time dateTime={busy}>{fmt(busy)}</time> 불러오는 중</span>}
-        </p>
+        <div className="pager">
+          <button disabled={!previous || !!busy} onClick={() => move(1)}>이전</button>
+          <h1><span className="sr">밤사이 코스피 </span><span role="status">
+            <time dateTime={shown.date} style={{ visibility: waiting ? 'hidden' : 'visible' }}>
+              <span className="sr">{shown.date.slice(0, 4)}년 </span>{dateKo(shown.date)}
+            </time>
+            {waiting && <span><time dateTime={busy}>{fmt(busy)}</time> 불러오는 중</span>}
+          </span></h1>
+          <button disabled={!next || !!busy} onClick={() => move(-1)}>다음</button>
+        </div>
+        {(refreshing || stale) && <p role="status">
+          {refreshing ? '최신 자료를 확인하고 있어요. ' : '최신 자료를 못 받았어요. '}
+          {!day && `${fullDate(shown.date)} 저장 자료`}
+        </p>}
         {origin && <button className="text-button" onClick={closeLayer}>목록으로</button>}
         {(shown.date < latest.date || stale) && <button className="text-button" disabled={refreshing} onClick={recent}>{stale ? '다시 확인하기' : '최근 자료 보기'}</button>}
       </div>
@@ -286,13 +298,7 @@ export default function App() {
         <button className="text-button" onClick={() => void pick(dateError)}>다시 불러오기</button>
       </div>}
       <div className="card" tabIndex={-1} ref={card}>
-        <Relay day={shown} busy={!!busy} waiting={waiting} move={move} source={() => openSheet('source')} controls={<>
-          <button disabled={!previous || !!busy} onClick={() => move(1)}>이전</button>
-          <div><h1 className="brand">밤사이 코스피</h1>
-            {index >= 0 && <span>{index + 1} / {dates.length}</span>}
-          </div>
-          <button disabled={!next || !!busy} onClick={() => move(-1)}>다음</button>
-        </>} />
+        <Relay day={shown} latest={shown.date === latest.date} busy={!!busy} waiting={waiting} move={move} source={() => openSheet('source')} />
       </div>
 
       <div className="actions">
@@ -308,7 +314,7 @@ export default function App() {
 
       <section className="past" aria-labelledby="past-title">
         <div className="past-header">
-          <h2 id="past-title">지난 밤들</h2>
+          <h2 id="past-title">지난 밤들{index >= 0 && <small> {index + 1} / {dates.length}</small>}</h2>
           {dates.length > 0 && <button ref={historyButton} className="text-button" aria-haspopup="dialog" onClick={() => openSheet('history')}>전체 보기</button>}
         </div>
         {historyBusy ? <div className="dates" aria-hidden="true">{[1,2,3,4,5].map(i => <span className="tile" key={i} />)}</div> : tiles(false)}

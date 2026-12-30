@@ -23,8 +23,11 @@ const data = load('src/lib/data.ts', { '../seed.json': seed }, {
 const origin = 'https://kospi.ditoaxis.com'
 const ait = sdk => load('src/lib/ait.ts', { './data': data, '@apps-in-toss/web-framework': sdk })
 
+const { default: Scene, tenCells } = load('src/scene/Scene.tsx', {
+  react: React, './ny.svg?raw': read('src/scene/ny.svg'), './se.svg?raw': read('src/scene/se.svg'),
+})
 const { default: Relay } = load('src/components/Relay.tsx', {
-  react: React, './OrderBook': () => null, './Percent': ({ text }) => text,
+  react: React, '../scene/Scene': Scene, './OrderBook': ({ kind, markup }) => markup && 'book-' + kind, './Percent': ({ text }) => text,
 })
 
 function openApp(t, { target = seed.date, dates = [], latest = seed } = {}) {
@@ -56,12 +59,27 @@ test('짧은 요청은 기존 카드를 유지하고 긴 요청은 고정 줄 �
   t.mock.timers.tick(1)
   const skeleton = renderToStaticMarkup(app.card())
   assert.match(skeleton, /class="sheet waiting"/)
-  assert.equal(skeleton.replace('sheet waiting', 'sheet').replaceAll('aria-hidden="true"', 'aria-hidden="false"'), before)
-  assert.match(app.html(), /class="view-status"><p role="status">.*12\/25<\/time> 불러오는 중.*<\/p><\/div><div class="card"/)
+  assert.match(skeleton, /class="view evening" aria-hidden="true"/)
+  assert.match(skeleton, /class="to-seoul" href="#seoul" tabindex="-1"/)
+  assert.equal(skeleton.replace('sheet waiting', 'sheet'), before.replaceAll('aria-hidden="false"', 'aria-hidden="true"').replace('tabindex="0"', 'tabindex="-1"'))
+  assert.match(app.html(), /class="pager">.*role="status">.*12\/25<\/time> 불러오는 중.*다음<\/button>/)
   app.request.resolve({ ...seed, date: '2026-12-25' })
   await new Promise(setImmediate)
   assert.doesNotMatch(app.html(), /sheet waiting|불러오는 중/)
   assert.match(app.html(), /최근 자료 보기/)
+})
+
+test('한 날짜 줄에서 이동하고 밝은 상세에는 제목 반복 없이 두 지표와 실제 경로를 둔다', async t => {
+  const app = openApp(t, { target: null, latest: { ...seed, date: '2026-12-30', status: 'pending' } })
+  await new Promise(setImmediate)
+  const html = app.html()
+  assert.match(html, /class="pager"><button[^>]*>이전<\/button>.*12월 30일 수요일<\/time>.*<button[^>]*>다음<\/button>/)
+  assert.equal(html.match(/class="pager"/g).length, 1)
+  assert.doesNotMatch(html, /class="(night|cond|claim|panel)"|2026년 12월 30일 기록/)
+  const details = html.split('자세히 보기')[1]
+  assert.match(details, /뉴욕 지표.*book-ny.*다음 날 코스피 시가.*book-kr.*뉴욕 자료 기준 보기.*공유하기.*지난 밤들.*정보 제공용/)
+  assert.ok(details.includes(seed.tail))
+  assert.ok(!details.includes(seed.head.cond) && !details.includes(seed.head.claim))
 })
 
 test('최신 날짜 딥링크와 빠른 응답에는 최근 자료 버튼이나 뒤늦은 스켈레톤이 없다', async t => {
@@ -211,9 +229,10 @@ test('시트의 초점 순환과 바깥 누르기, Esc, 손잡이 끌기', () =>
 })
 
 test('밤과 낮의 움직임, 고정 줄, 좁은 날짜 목록과 접근성 대체 규칙', () => {
-  const css = read('src/index.css')
-  for (const rule of ['dawn 4.6s', '.reading-day .day', '.view-status{position:sticky', 'pointer-events:none',
-    'prefers-reduced-transparency:reduce', 'prefers-reduced-motion:reduce', 'scale(.95)', '.waiting :is(.cond,.panel,.stamp,.cap,.claim,.book-kr,.tail)::after',
+  const css = read('src/index.css') + read('src/scene/scene.css')
+  for (const rule of ['dawn 4.6s', '.moving .horizon{position:sticky', '.moving .morning svg', '.moving .evening svg', '.view-status{position:sticky', 'pointer-events:none',
+    '.moving .horizon{height:calc(100dvh - var(--top))}', '.scene-copy .together{white-space:nowrap',
+    'prefers-reduced-transparency:reduce', 'prefers-reduced-motion:reduce', 'scale(.95)', '.waiting :is(.stamp span,.order-book,.book-note,.tail)::after',
     '.dates .tile:first-child{grid-column:1/-1', '.dates{grid-template-columns:1fr}', 'touch-action:pan-y']) {
     assert.ok(css.includes(rule), rule)
   }
@@ -240,4 +259,250 @@ test('동작 줄이기와 백그라운드에서는 이동 효과를 시작하지
   animate(node, [])
   assert.equal(runs, 1)
   assert.doesNotThrow(() => animate({}, []))
+})
+
+const scene = (overrides, latest = true) => renderToStaticMarkup(jsx.jsx(Scene, { latest, day: { ...seed, ...overrides }, waiting: false }))
+
+test('열 칸은 반올림한 백분율이 아닌 표본 수의 나머지 순으로 배분한다', () => {
+  assert.deepEqual(tenCells({ up: 184, flat: 280, down: 99, n: 563 }),
+    ['up','up','up','flat','flat','flat','flat','flat','down','down'])
+  for (let up = 0; up <= 40; up++) for (let flat = 0; flat <= 40 - up; flat++) {
+    const cells = tenCells({ up, flat, down: 40 - up - flat, n: 40 })
+    assert.equal(cells.length, 10)
+    assert.ok(Math.abs(cells.filter(z => z === 'up').length - up / 4) < 1)
+  }
+})
+
+test('종가 절댓값, 보합 경계와 결측 지수를 구분한다', () => {
+  const us = { SOXX: [.07, -.009], QQQ: [0, .008], SPY: [0, .003] }
+  assert.match(scene({ us }), /반도체 주식이 내렸어요.*data-tone="down">-0.90%/)
+  us.SOXX = null
+  assert.match(scene({ us }), /나스닥100이 올랐어요.*data-tone="up">\+0.80%/)
+  us.QQQ = [0, -.00304]
+  assert.doesNotMatch(scene({ us }), /뉴욕이 잠잠했어요/)
+  us.SOXX = [0, 0]
+  assert.match(scene({ us }), /뉴욕이 잠잠했어요.*나스닥100.*data-tone="flat">-0.30%/)
+  assert.match(scene({ us: {} }), /뉴욕 자료를 기다리고 있어요/)
+  assert.match(scene({ us: {} }, false), /비교할 뉴욕 자료가 없어요/)
+  assert.match(scene({ us: {}, freq: null }), /비교할 뉴욕 자료가 없어요/)
+})
+
+test('개장 전에는 기록만, 이후에는 시가와 마감 순으로 실제 결과를 표시한다', () => {
+  assert.match(scene({ freq: { n: 40, up: 5, flat: 7, down: 28 } }), /올라서 12%.*그대로 18%/)
+  const pending = scene({ status: 'pending' })
+  assert.ok(pending.replace(/<[^>]+>/g, '').includes(seed.head.claim))
+  assert.match(pending, /<span class="together">10번 중 6번<\/span>/)
+  assert.match(pending, /<span class="together">예측은 아니에요\.<\/span>/)
+  assert.match(pending, /서울 아침 보기/)
+  assert.doesNotMatch(pending, /data-match="true"/)
+  const open = scene({ status: 'filled', open: .0082 })
+  assert.match(open, /코스피는 .*\+0.82%<\/strong>로<\/span> 시작했어요/)
+  assert.match(open, /data-tone="up" data-match="true"/)
+  assert.match(open, /예측은 아니에요/)
+  const done = scene({ status: 'done', open: .0082, close: -.013 })
+  assert.match(done, /-1.30%<\/strong>로<\/span> 마감했어요/)
+  assert.match(done, /data-tone="down" data-match="true"/)
+  assert.match(scene({ status: 'closed', freq: null }), /<h2>휴장<\/h2>/)
+  assert.doesNotMatch(scene({ freq: { n: 29 } }), /class="ten"/)
+})
+
+function mockScene(companyHeight = 0) {
+  const events = {}
+  const node = () => ({
+    style: { setProperty(k, v) { this[k] = v } }, dataset: {},
+    addEventListener(k, fn) { events[k] = fn }, removeEventListener(k) { delete events[k] },
+  })
+  const media = { ...node(), matches: false }
+  const window = { ...node(), innerHeight: 800, scrollY: 0, ResizeObserver: class { observe() {} disconnect() {} },
+    matchMedia: () => media, scrollTo(x, y) { this.scrollY = y }, requestAnimationFrame(fn) { fn() } }
+  const stage = node(), link = node(), copy = { offsetHeight: 320 }, cells = Array.from({ length: 10 }, node)
+  const hill = { ...node(), getAttribute: key => key === 'fill' ? '#6fa58b' : null }
+  const document = { querySelector: s => ({ offsetHeight: s === '.dx-bar' ? companyHeight : 48 }) }
+  let moving, focused
+  const morning = { focus() { focused = true }, getBoundingClientRect: () => ({ top: 800 - window.scrollY }) }
+  const root = { ...node(), getBoundingClientRect: () => ({ top: 48 + companyHeight - window.scrollY }),
+    classList: { toggle(_, v) { moving = v }, remove() { moving = false } },
+    querySelector: s => ({ '.horizon': stage, '.to-seoul': link, '.morning': morning }[s]),
+    querySelectorAll: s => ({ '.ten i': cells, '.scene-copy': [copy], '.morning svg [fill]': [hill] }[s]) }
+  const { installScene } = load('src/scene/scroll.js', {}, {
+    window, document,
+    ResizeObserver: window.ResizeObserver, requestAnimationFrame: window.requestAnimationFrame, cancelAnimationFrame() {},
+  })
+  const cleanup = installScene(root)
+  function seek(p) {
+    window.scrollY = companyHeight + parseFloat(root.style['--travel']) * p
+    events.scroll()
+    return stage.style
+  }
+  return { window, document, link, root, events, stage, copy, media, cells, hill, cleanup, seek, get moving() { return moving }, get focused() { return focused } }
+}
+
+test('스크롤로 사라지는 웹 회사 줄은 고정 장면 높이에서 빼지 않는다', () => {
+  const { window, root, events, cleanup } = mockScene(49)
+  for (const height of [844, 750, 844]) {
+    window.innerHeight = height
+    window.scrollY = 0
+    events.resize()
+    assert.equal(parseFloat(root.style['--room']) + parseFloat(root.style['--top']), height)
+    events.click({ preventDefault() {} })
+    assert.ok(window.scrollY > 0 && window.scrollY <= height * .9)
+  }
+  cleanup()
+})
+
+test('앱과 웹에서 노을은 35% 이상, 글 없는 구간은 15% 이하이고 도시가 이어진다', t => {
+  for (const offset of [0, 49]) {
+    const { seek, stage, cleanup } = mockScene(offset)
+    let empty = 0, twilight = 0, lowest = 0
+    for (let i = 0; i <= 1000; i++) {
+      const style = seek(i / 1000)
+      const phase = stage.dataset.phase
+      if (i === 0 || i === 1000) assert.equal(phase, i === 0 ? 'night' : 'day')
+      if (phase === 'dawn') empty++
+      if (style['--night-sky'] < .95 && style['--day-sky'] < .95) twilight++
+      lowest = Math.max(lowest, Math.min(parseFloat(stage.style['--ny']), parseFloat(stage.style['--se'])))
+    }
+    assert.ok(twilight >= 350, `중간 하늘 ${twilight / 10}%`)
+    assert.ok(empty <= 150, `글 없는 구간 ${empty / 10}%`)
+    assert.ok(lowest <= 40, `두 도시가 모두 ${lowest}% 내려감`)
+    t.diagnostic(`${offset ? '웹' : '앱'} 중간 하늘 ${twilight / 10}%, 글 없음 ${empty / 10}%`)
+    assert.equal(seek(.15)['--night-sky'], 1)
+    assert.ok(seek(.2)['--night-sky'] < 1)
+    assert.ok(seek(.45)['--day-sky'] < 1e-9)
+    assert.equal(seek(.65)['--day-sky'], 1)
+    cleanup()
+  }
+})
+
+test('높이 844px에서 60px씩 내려도 노을과 산 위의 해를 함께 지난다', () => {
+  const { window, events, stage, cleanup } = mockScene(49)
+  window.innerHeight = 844
+  events.resize()
+  let sunset = 0, sunrise = 0
+  for (window.scrollY = 0; window.scrollY < 844; window.scrollY += 60) {
+    events.scroll()
+    const sky = stage.style
+    if (sky['--night-sky'] < .95 && sky['--day-sky'] < .95) sunset++
+    if (sky['--day-sky'] < .5 && parseFloat(sky['--se']) < 66 && parseFloat(sky['--sun']) < 90) sunrise++
+  }
+  assert.ok(sunset >= 4 && sunrise >= 1)
+  cleanup()
+})
+
+test('달이 진 뒤 해가 산 위로 떠오르고 아침 글 다음에 열 칸이 찬다', () => {
+  const { seek, stage, cells, hill, cleanup } = mockScene()
+  assert.equal(hill.style['--day-fill'], '#6fa58b')
+  assert.equal(parseFloat(seek(.36)['--leave']), 0)
+  assert.ok(parseFloat(seek(.4)['--leave']) < 0)
+  assert.ok(parseFloat(seek(.46)['--leave']) <= -100)
+  assert.ok(parseFloat(seek(.36)['--moon']) >= 100)
+  assert.ok(parseFloat(seek(.36)['--sun']) >= 100)
+  assert.ok(parseFloat(seek(.45)['--sun']) < 100)
+  assert.equal(stage.dataset.phase, 'night')
+  assert.ok(parseFloat(seek(.45)['--light']) < 1e-9)
+  seek(.5)
+  assert.equal(stage.dataset.phase, 'dawn')
+  for (let i = 500; i <= 610; i++) {
+    seek(i / 1000)
+    if (stage.dataset.phase === 'day') break
+    assert.equal(cells[0].style['--grow'], .15)
+  }
+  assert.equal(stage.dataset.phase, 'day')
+  assert.ok(parseFloat(stage.style['--sun']) < 50)
+  seek(.61)
+  assert.ok(cells[0].style['--grow'] > .15)
+  assert.equal(seek(.65)['--light'], '100%')
+  seek(.919)
+  assert.ok(cells.every(cell => cell.style['--grow'] === 1))
+  cleanup()
+})
+
+test('서울 바로가기는 산보다 먼저 숨고 기존 초점만 유지한다', () => {
+  const mock = mockScene()
+  const { document, link, seek, stage, events, cleanup } = mock
+  assert.match(read('src/scene/scene.css'), /\.moving .*\[data-shortcut=hide\] \.to-seoul:not\(:focus\)\{visibility:hidden;pointer-events:none\}/)
+  assert.ok(parseFloat(seek(.25)['--se']) >= 100)
+  assert.equal(stage.dataset.shortcut, 'hide')
+  events.click({ preventDefault() {} })
+  assert.ok(!mock.focused)
+  seek(0)
+  assert.equal(stage.dataset.shortcut, 'show')
+  document.activeElement = link
+  seek(.5)
+  events.click({ preventDefault() {} })
+  assert.ok(mock.focused)
+  cleanup()
+})
+
+test('전환 구간, 바로가기, 역방향, 동작 줄이기와 큰 글자의 정적 배치', () => {
+  const mock = mockScene()
+  const { window, events, stage, copy, media, cells, cleanup } = mock
+  assert.equal(stage.dataset.phase, 'night')
+  mock.seek(.5)
+  assert.equal(stage.dataset.phase, 'dawn')
+  mock.seek(.1)
+  events.click({ preventDefault() {} })
+  assert.ok(mock.focused && window.scrollY <= 720)
+  assert.equal(stage.dataset.phase, 'day')
+  assert.ok(cells.every(cell => cell.style['--grow'] === 1))
+  window.scrollY = 0
+  events.scroll()
+  assert.equal(stage.dataset.phase, 'night')
+  media.matches = true
+  events.change()
+  assert.equal(mock.moving, false)
+  events.click({ preventDefault() {} })
+  assert.equal(window.scrollY, 752)
+  media.matches = false
+  copy.offsetHeight = 730
+  events.resize()
+  assert.equal(mock.moving, false)
+  cleanup()
+  assert.deepEqual(events, {})
+})
+
+test('밤과 아침의 본문과 등락색은 노을이 섞여도 대비가 4.5 이상이다', t => {
+  const css = read('src/scene/scene.css')
+  const rgb = hex => hex.match(/../g).map(x => parseInt(x, 16))
+  function light(color) {
+    const [r, g, b] = color.map(x => x <= 10 ? x / 3294.6 : ((x / 255 + .055) / 1.055) ** 2.4)
+    return .2126 * r + .7152 * g + .0722 * b + .05
+  }
+  const overlay = css.match(/\.evening::after\{[^}]*#(\w{8})/)[1]
+  const [r,g,b,a] = rgb(overlay)
+  const night = rgb(css.match(/\.evening::before\{[^}]*#(\w{6})\)/)[1])
+    .map((v, i) => Math.ceil(v + ([r,g,b][i] - v) * a / 255))
+  const stops = selector => css.split(selector)[1].split('}')[0].match(/#[a-f0-9]{6}/gi).map(x => rgb(x.slice(1)))
+  const dawn = stops('.moving .horizon{position:sticky')
+  const day = stops('.morning::before{background:')
+  const bounds = (colors, fn) => colors[0].map((_, i) => fn(...colors.map(c => c[i])))
+  const mix = (base, over, alpha) => base.map((v, i) => v + (over[i] - v) * alpha)
+  const palette = view => {
+    const rule = css.split('.' + view + '{color:')[1].split('}')[0]
+    const colors = rule.replace('white', '#ffffff').match(/#[a-f0-9]{6}/gi)
+    assert.equal(colors.length, 4)
+    return colors.map(color => light(rgb(color.slice(1))))
+  }
+  const bright = Math.min(...palette('evening')), dark = Math.max(...palette('morning'))
+  const dayMin = bounds(day, Math.min), dayMax = bounds(day, Math.max)
+  let minimum = Math.min(bright / light(night), light(dayMin) / dark)
+  const { stage, copy, seek, cleanup } = mockScene()
+  assert.equal(stage.style['--copy-end'], copy.offsetHeight + 'px')
+  assert.match(css, /#[a-f0-9]{6} var\(--copy-end\)/)
+  const nightMax = bounds(stops('.evening::before{background:'), Math.max)
+  const duskMax = bounds(dawn.slice(0, 2), Math.max), duskMin = bounds(dawn, Math.min)
+  for (let i = 0; i <= 1000; i++) {
+    const style = seek(i / 1000)
+    const n = style['--night-sky'], d = style['--day-sky']
+    if (stage.dataset.phase === 'night') {
+      const sky = mix(mix(duskMax, nightMax, n), [r,g,b], n * a / 255)
+      minimum = Math.min(minimum, bright / light(mix(sky, dayMax, d).map(Math.ceil)))
+    } else if (stage.dataset.phase === 'day') {
+      assert.equal(n, 0)
+      minimum = Math.min(minimum, light(mix(duskMin, dayMin, d).map(Math.floor)) / dark)
+    }
+  }
+  cleanup()
+  t.diagnostic(`최저 대비 ${minimum.toFixed(2)}:1`)
+  assert.ok(minimum >= 4.5)
 })

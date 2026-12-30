@@ -141,6 +141,75 @@ class BandTests(unittest.TestCase):
 
 
 class WebTests(unittest.TestCase):
+    def test_scene_uses_largest_absolute_close_and_only_available_quotes(self):
+        record = legacy_record('2026-09-23')
+        us = record['us'] = {'SOXX': [.09, -.009], 'SPY': [0, .008], 'QQQ': [0, 0]}
+        night = Document(r.scene_night(record, True))
+        self.assertEqual(night.section('hero-number').text, '-0.90%')
+        self.assertIn('반도체 주식이 내렸어요', night.root.text)
+        us['SOXX'] = None
+        self.assertIn('S&P500이 올랐어요', Document(r.scene_night(record, True)).root.text)
+        us['SPY'][1] = -.00304
+        self.assertNotIn('잠잠', r.scene_night(record, True))
+        us['SOXX'] = [0, .001]
+        self.assertIn('뉴욕이 잠잠했어요', r.scene_night(record, True))
+        record['us'] = {}
+        self.assertIn('기다리고 있어요', r.scene_night(record, True))
+        self.assertNotIn('기다리고 있어요', r.scene_night(record, False))
+
+    def test_static_morning_uses_counts_and_only_confirmed_results(self):
+        record = legacy_record('2026-09-23', 'pending')
+        f = dict(n=563, up=184, flat=280, down=99, bin='보합', years=6)
+        self.assertEqual(r.ten_cells(f), ['up']*3 + ['flat']*5 + ['down']*2)
+        self.assertEqual(r.ten_cells(dict(n=40, up=10, flat=10, down=20)), ['up']*3 + ['flat']*2 + ['down']*5)
+        doc = Document(r.web_scene(record, f, True))
+        self.assertEqual(doc.section('to-seoul').attrs['href'], '#seoul')
+        self.assertEqual(doc.section('to-seoul').text, '서울 아침 보기')
+        self.assertIn('코스피는 10번 중 5번 거의 그대로 시작했어요', doc.section('morning').text)
+        self.assertEqual(len(doc.section('ten').find('i')), 10)
+        self.assertIn('예측은 아니에요', doc.section('morning').text)
+        self.assertEqual([s.text for s in doc.section('morning').find(cls='together')],
+                         ['10번 중 5번', '예측은 아니에요.'])
+        record.update(status='filled', open=.0082, close=-.0043)
+        for status, sentence, zone in [('filled', '코스피는 +0.82%로 시작했어요', 'up'),
+                                       ('done', '코스피는 -0.43%로 마감했어요', 'down')]:
+            record['status'] = status
+            am = Document(r.web_scene(record, f, False)).section('morning')
+            self.assertIn(sentence, am.text)
+            self.assertEqual([s.attrs['data-tone'] for s in am.find('span') if s.attrs.get('data-match') == 'true'], [zone])
+        self.assertNotIn('class="ten"', r.web_scene(record, {'n': 29}, False))
+        record.update(status='closed', open=None, close=None)
+        self.assertIn('<h2>휴장</h2>', r.web_scene(record, f, False))
+
+    def test_restyle_adds_same_scene_as_daily_page_from_published_counts(self):
+        record = legacy_record('2026-10-16')
+        self.write(record)
+        (self.site / 'latest.json').write_text(json.dumps(record))
+        f = dict(n=563, up=184, flat=280, down=99, bin='보합', years=6)
+        with patch.object(r, 'web_frequency', return_value=f):
+            r.regenerate(self.hist)
+        scene = r.web_scene(record, f, True)
+        paths = [self.site / 'index.html', self.site / record['date'] / 'index.html']
+        for path in paths:
+            source = path.read_text()
+            self.assertEqual(source.count(scene), 1)
+            path.write_text(source.replace(scene, ''))
+        r.restyle()
+        for path in paths:
+            self.assertEqual(path.read_text().count(scene), 1)
+        # A previously styled page only needs the inline grouping added.
+        styled = paths[0].read_text()
+        ungrouped = re.sub(r'<span class="together">(.*?)</span>', r'\1', styled)
+        self.assertNotEqual(styled, ungrouped)
+        paths[0].write_text(ungrouped)
+        r.restyle()
+        self.assertEqual(paths[0].read_text(), styled)
+        self.assertEqual(paths[1].read_text().count(scene), 1)
+        self.assertEqual((self.site / 'scene.js').read_bytes(), (r.SCENE / 'scroll.js').read_bytes())
+        with self.assertRaises(RuntimeError):
+            r.published_frequency(source.replace('563번 중 184번', '563번 중 183번'))
+        self.fetch.assert_not_called()
+
     def restyle_fixture(self):
         source = '<!doctype html><html lang="ko"><head><title>기존 기록</title><style>old</style></head><body><div class="wrap"><header class="site-header">밤사이 코스피</header><main><h1>기록</h1><p>수치는 +1.23% · 자료 대기</p><table class="comparison-table"><thead><tr><th>날짜</th><th>시가</th></tr></thead><tbody><tr><th>09/23</th><td>+1.23%</td></tr></tbody></table></main></div></body></html>'
         (self.site / 'index.html').write_text(source)

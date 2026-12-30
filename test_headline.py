@@ -4,7 +4,7 @@ import ast, pathlib, html, json, datetime, subprocess
 
 src = pathlib.Path(__file__).with_name("relay.py").read_text()
 tree = ast.parse(src)
-keep = {"FLAT", "US", "LABEL", "NIGHT", "WENT", "LABEL_Z", "tenths", "pct", "color", "zone_of", "headline", "head_html", "sentence", "ny_svg", "kr_svg", "tail_text"}
+keep = {"FLAT", "US", "LABEL", "NIGHT", "WENT", "LABEL_Z", "tenths", "pct", "color", "zone_of", "headline", "historical_claim", "head_html", "sentence", "ny_svg", "kr_svg", "tail_text"}
 keep.update({"share_card_page", "pending_text", "shown_pct", "is_flat", "band_of", "BANDS"})
 mod = ast.Module(body=[n for n in tree.body
                        if (isinstance(n, ast.FunctionDef) and n.name in keep)
