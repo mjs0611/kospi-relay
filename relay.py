@@ -902,6 +902,25 @@ def web_frequency_graph(f, latest, no_session=False):
     return f'<section class="frequency-area" aria-labelledby="frequency-title" data-sample-count="{n}"><h2 id="frequency-title">비슷했던 밤 다음 날, 코스피는 어떻게 시작했을까요?</h2>{content}</section>'
 
 
+# Verified KRX year-end/January 4 regular-equity session notice (not a price inference).
+# https://kind.krx.co.kr/external/2026/12/17/000119/20261216003059/99303.htm
+YEAR_END_CLOSED = "2026-12-31"
+YEAR_START_LATE = "2027-01-04"
+
+
+def known_market_closed(record):
+    return record.get("date") == YEAR_END_CLOSED and not has_kospi_data(record)
+
+
+def market_notice(record, latest):
+    if known_market_closed(record):
+        return ("오늘은 국내 증시 휴장입니다. 다음 정규장은 1월 4일 오전 10시에 열려요."
+                if latest else "이날은 국내 증시 휴장일이에요.")
+    if latest and record.get("date") == YEAR_START_LATE and not has_kospi_data(record):
+        return "코스피 정규장은 오전 10시에 시작해요. 시가 자료가 오면 보여요."
+    return None
+
+
 def web_answer(record, latest):
     """그날의 답 한 문장. 제목 바로 아래(lead)와 '이날 코스피' 칸이 같은 문장을 써요."""
     opened = record.get("open")
@@ -910,7 +929,7 @@ def web_answer(record, latest):
         return f'코스피는 {web_words(closed, "마감")}'
     if opened is not None:
         return f'코스피는 {web_words(opened, "시작")}'
-    return "코스피는 9시에 시작해요. 시작하면 여기에 보여요." if latest else "이날은 관측한 코스피 기록이 없어요"
+    return market_notice(record, latest) or ("코스피는 9시에 시작해요. 시작하면 여기에 보여요." if latest else "이날은 관측한 코스피 기록이 없어요")
 
 
 def web_result(record, latest):
@@ -919,7 +938,7 @@ def web_result(record, latest):
     scale = max([.01] + [abs(v) * 1.15 for v in (opened, closed) if v is not None])
     rows = []
     for name, value, kind in (("아침 시작<span class=\"ticker\">시가</span>", opened, "open"), ("오후 마감<span class=\"ticker\">종가</span>", closed, "close")):
-        waiting = "기록이 없어요" if not latest else "시가 대기" if kind == "open" else "종가 대기"
+        waiting = "휴장" if known_market_closed(record) else "기록이 없어요" if not latest else "시가 대기" if kind == "open" else "종가 대기"
         label = f'<strong>{pct(value)}</strong>' if value is not None else f'<strong class="pending-value">{waiting}</strong>'
         mark = f'<i class="result-mark {kind}" style="left:{50 + value / scale * 50:.3f}%;background:{color(value)}"></i>' if value is not None else ""
         rows.append(f'<div class="result-row" data-observed="{str(value is not None).lower()}"><div class="row-label"><span>{name}</span>{label}</div><div class="result-track" aria-hidden="true">{mark}</div></div>')
@@ -954,7 +973,9 @@ def record_table(records, latest_date, current_date=None, archive=False):
                 stamp = korean_date(source_date) if source_date else '기준일 미확인'
                 cell += f'<span class="source-state" title="기존 게시값 {stamp}">기존 값</span>'
             cells.append(f'<td>{cell}</td>')
-        if not has_kospi_data(r) and not latest:
+        if known_market_closed(r):
+            cells.append('<td colspan="2" class="no-record">휴장</td>')
+        elif not has_kospi_data(r) and not latest:
             cells.append('<td colspan="2" class="no-record">기록이 없어요</td>')
         else:
             cells += [f'<td>{web_value(r.get("open"), "시가 대기" if latest else "기록이 없어요")}</td>',
@@ -1136,6 +1157,23 @@ def add_web_analytics(source):
     return source[:head.start()] + text + source[head.end():]
 
 
+def correct_known_market_copy(source, record, latest, records):
+    """Only amend the confirmed schedule notices in existing published HTML."""
+    if record and (notice := market_notice(record, latest)):
+        for css in ("lead", "answer"):
+            for previous in ("코스피는 9시에 시작해요. 시작하면 여기에 보여요.", "이날은 관측한 코스피 기록이 없어요"):
+                source = source.replace(f'<p class="{css}">{previous}</p>', f'<p class="{css}">{notice}</p>')
+        if known_market_closed(record):
+            source = re.sub(r'<section class="result-area".*?</section>',
+                            lambda m: re.sub(r'<strong class="pending-value">(?:시가 대기|종가 대기|기록이 없어요)</strong>', '<strong class="pending-value">휴장</strong>', m[0]), source, flags=re.S)
+    holiday = records.get(YEAR_END_CLOSED)
+    if holiday and known_market_closed(holiday):
+        # Keep all three US cells, links and numbers intact.
+        pattern = r'(<tr data-date="2026-12-31"[^>]*>(?:(?!</tr>).)*?)(?:<td><span class="cell-wait">시가 대기</span></td><td><span class="cell-wait">종가 대기</span></td>|<td colspan="2" class="no-record">기록이 없어요</td>)(</tr>)'
+        source = re.sub(pattern, r'\1<td colspan="2" class="no-record">휴장</td>\2', source)
+    return source
+
+
 def restyle():
     """Apply presentation to existing published HTML without any price lookup.
 
@@ -1247,7 +1285,9 @@ def restyle():
             scene = web_scene(record, published_frequency(source), date == latest['date'])
             main = '<main id="main" tabindex="-1">'
             text = text.replace(main, main + scene, 1)
-        updates[page] = text
+        # Explicit, date-scoped copy correction only after content preservation checks.
+        date = latest['date'] if page == SITE / 'index.html' else page.parent.name
+        updates[page] = correct_known_market_copy(text, records.get(date), date == latest['date'], records)
     if SITE / 'index.html' not in updates:
         raise RuntimeError('No published homepage to restyle')
     for page, text in updates.items():

@@ -141,6 +141,29 @@ class BandTests(unittest.TestCase):
 
 
 class WebTests(unittest.TestCase):
+    def test_verified_market_notice_only_changes_two_dates(self):
+        holiday = legacy_record('2026-12-31', 'pending')
+        late = legacy_record('2027-01-04', 'pending')
+        normal = legacy_record('2027-01-05', 'pending')
+        self.assertIn('휴장', r.web_answer(holiday, True))
+        self.assertIn('1월 4일 오전 10시', r.web_answer(holiday, True))
+        self.assertIn('휴장', r.web_answer(holiday, False))
+        self.assertIn('오전 10시', r.web_answer(late, True))
+        self.assertIn('9시에', r.web_answer(normal, True))
+        self.assertNotIn('시가 대기', r.web_result(holiday, True))
+        self.assertIn('휴장', r.record_table([holiday], holiday['date']))
+        self.assertIn('시가 대기', r.web_result(late, True))
+        self.assertIn('기록이 없어요', r.web_answer(late, False))
+        old = '<p class="lead">코스피는 9시에 시작해요. 시작하면 여기에 보여요.</p>'
+        for record in (holiday, late):
+            patched = r.correct_known_market_copy(old, record, True, {holiday['date']: holiday})
+            self.assertIn(r.web_answer(record, True), patched)
+            self.assertEqual(r.correct_known_market_copy(patched, record, True, {holiday['date']: holiday}), patched)
+        self.assertEqual(r.correct_known_market_copy(old, normal, True, {}), old)
+        late.update(status='filled', open=.0123)
+        self.assertIn('+1.23%', r.web_result(late, True))
+        self.assertNotIn('오전 10시', r.web_answer(late, True))
+
     def test_scene_uses_largest_absolute_close_and_only_available_quotes(self):
         record = legacy_record('2026-09-23')
         us = record['us'] = {'SOXX': [.09, -.009], 'SPY': [0, .008], 'QQQ': [0, 0]}
