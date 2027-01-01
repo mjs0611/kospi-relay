@@ -905,11 +905,12 @@ def web_frequency_graph(f, latest, no_session=False):
 # Verified KRX year-end/January 4 regular-equity session notice (not a price inference).
 # https://kind.krx.co.kr/external/2026/12/17/000119/20261216003059/99303.htm
 YEAR_END_CLOSED = "2026-12-31"
+KNOWN_CLOSED_DATES = (YEAR_END_CLOSED, "2027-01-01")
 YEAR_START_LATE = "2027-01-04"
 
 
 def known_market_closed(record):
-    return record.get("date") == YEAR_END_CLOSED and not has_kospi_data(record)
+    return record.get("date") in KNOWN_CLOSED_DATES and not has_kospi_data(record)
 
 
 def market_notice(record, latest):
@@ -1166,11 +1167,12 @@ def correct_known_market_copy(source, record, latest, records):
         if known_market_closed(record):
             source = re.sub(r'<section class="result-area".*?</section>',
                             lambda m: re.sub(r'<strong class="pending-value">(?:시가 대기|종가 대기|기록이 없어요)</strong>', '<strong class="pending-value">휴장</strong>', m[0]), source, flags=re.S)
-    holiday = records.get(YEAR_END_CLOSED)
-    if holiday and known_market_closed(holiday):
-        # Keep all three US cells, links and numbers intact.
-        pattern = r'(<tr data-date="2026-12-31"[^>]*>(?:(?!</tr>).)*?)(?:<td><span class="cell-wait">시가 대기</span></td><td><span class="cell-wait">종가 대기</span></td>|<td colspan="2" class="no-record">기록이 없어요</td>)(</tr>)'
-        source = re.sub(pattern, r'\1<td colspan="2" class="no-record">휴장</td>\2', source)
+    for closed_date in KNOWN_CLOSED_DATES:
+        holiday = records.get(closed_date)
+        if holiday and known_market_closed(holiday):
+            # Keep all three US cells, links and numbers intact.
+            pattern = rf'(<tr data-date="{re.escape(closed_date)}"[^>]*>(?:(?!</tr>).)*?)(?:<td><span class="cell-wait">시가 대기</span></td><td><span class="cell-wait">종가 대기</span></td>|<td colspan="2" class="no-record">기록이 없어요</td>)(</tr>)'
+            source = re.sub(pattern, r'\1<td colspan="2" class="no-record">휴장</td>\2', source)
     return source
 
 

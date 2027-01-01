@@ -164,6 +164,24 @@ class WebTests(unittest.TestCase):
         self.assertIn('+1.23%', r.web_result(late, True))
         self.assertNotIn('오전 10시', r.web_answer(late, True))
 
+    def test_new_year_day_notice_keeps_existing_observations(self):
+        holiday = legacy_record('2027-01-01', 'pending')
+        self.assertIn('1월 4일 오전 10시', r.web_answer(holiday, True))
+        self.assertIn('휴장', r.web_answer(holiday, False))
+        self.assertNotIn('시가 대기', r.web_result(holiday, True))
+        self.assertIn('휴장', r.record_table([holiday], holiday['date']))
+        old = ('<p class="lead">코스피는 9시에 시작해요. 시작하면 여기에 보여요.</p>'
+               '<tr data-date="2027-01-01"><td>+1.23%</td>'
+               '<td><span class="cell-wait">시가 대기</span></td>'
+               '<td><span class="cell-wait">종가 대기</span></td></tr>')
+        patched = r.correct_known_market_copy(old, holiday, True, {holiday['date']: holiday})
+        self.assertIn(r.web_answer(holiday, True), patched)
+        self.assertIn('<td>+1.23%</td><td colspan="2" class="no-record">휴장</td>', patched)
+        self.assertEqual(r.correct_known_market_copy(patched, holiday, True, {holiday['date']: holiday}), patched)
+        holiday.update(status='filled', open=.0123)
+        self.assertNotIn('휴장', r.web_answer(holiday, True))
+        self.assertIn('+1.23%', r.web_result(holiday, True))
+
     def test_scene_uses_largest_absolute_close_and_only_available_quotes(self):
         record = legacy_record('2026-09-23')
         us = record['us'] = {'SOXX': [.09, -.009], 'SPY': [0, .008], 'QQQ': [0, 0]}
